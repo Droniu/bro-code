@@ -69,8 +69,11 @@ Ceiling asymmetry is real (claude reaches `max`, codex `xhigh`, gemini `xhigh`, 
 Run each block as its **own** Bash call — one long chained command trips the permission splitter and stalls the whole detection step waiting for approval.
 
 ```bash
-SP="<session scratchpad dir>/council"; mkdir -p "$SP"; command -v codex; command -v grok; command -v agy
+SP="<session scratchpad dir>/council"; mkdir -p "$SP"; REPO=$(git rev-parse --show-toplevel); echo "REPO=$REPO"
+command -v codex; command -v grok; command -v agy
 ```
+
+`$SP` and `$REPO` stand for those two concrete paths in every block of this skill. Shell state does not survive between Bash calls, so write them into each command literally — an unset `$REPO` hands a seat an empty path.
 
 ```bash
 timeout 90 codex exec --ephemeral -s read-only -C "$REPO" -c model_reasoning_effort=low \
@@ -99,13 +102,14 @@ Claude chairs and needs no smoke test. Its seat runs unless `--only` excludes `c
 
 ## Step 2 — Sandboxing (non-negotiable)
 
-Every seat has **full repository read access** and none may write to the repository. How firmly that is held differs: Codex and Grok by an OS sandbox, Gemini by a CLI permission mode, which is weaker (details below).
+Every seat has **full repository read access** and none may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
 
 | Provider | Enforcement |
 |---|---|
 | **codex** | `-s read-only` |
 | **grok** | `--sandbox read-only` (dedicated filesystem/network sandbox profile) |
 | **gemini** | `--mode plan` on every call — a permission mode inside the CLI, **not** an OS sandbox |
+| **claude** | No sandbox: a subagent with this session's tools. Its brief must say "change nothing in the repository" — that line is the only hold |
 
 Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; `plan` is accepted and silently ignored (verified on grok 0.2.103), so it is no longer passed — it never gated anything. `--sandbox read-only` is the entire enforcement. Note also that a headless grok seat **ends its whole run** (`stopReason: "Cancelled"`) the first time it reaches for a command needing approval: report that seat as degraded rather than empty.
 
@@ -118,7 +122,7 @@ Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; 
   GIT_INDEX_FILE="$SP/gemini-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/gemini-index" git -C "$REPO" write-tree > "$SP/gemini-tree.before"
   ```
 
-  Rerun the second line into `gemini-tree.after` when the seat returns and compare the two ids. `git status` is not a substitute: it lists paths, so a second edit to an already-modified file reads the same before and after. A difference means the tree changed while the seat ran, not that the seat did it — the user or an editor may have touched the repo in the same window — so report it first thing in the synthesis and look at what changed before blaming the seat. Not covered: gitignored paths, and anything outside `$REPO` (the seat's own state directory, `$SP`).
+  Rerun the second line into `gemini-tree.after` when the seat returns and compare the two ids. `git status` is not a substitute: it lists paths, so a second edit to an already-modified file reads the same before and after. On a difference, `git -C "$REPO" diff --stat <before> <after>` shows what changed. Report it first thing in the synthesis, with that stat, as a write during the Gemini seat's run, and attribute it to the Gemini seat unless the user says the change was theirs: Codex and Grok are sandboxed, though the Claude seat and the user's own editor share the window. Not covered: gitignored paths, `.git/` itself (hooks, config), files inside submodules or nested repositories, and anything outside `$REPO` (the seat's own state directory, `$SP`).
 - **No `--mode` means no gate at all.** A headless run without it wrote files and ran shell commands with nobody asked. `--mode plan` goes on every Gemini seat call — smoke test, fan-out, rebuttal, refutation, and any retry.
 - **In plan mode a shell command ends the whole run**: exit 0, `status: "SUCCESS"`, an empty `response`, and `denied_actions: [{"action":"command",…}]`. The seat has file reading, listing, and search tools and nothing else, and it has to be told so. Write this access note to `$SP/gemini-access.txt` and prepend it to the Gemini seat's brief — it describes the seat's tools, not the question, so the brief proper stays identical across seats:
 
@@ -235,7 +239,8 @@ handed an empty brief burns a full run refusing to invent a position from
 nothing. Assert the brief is non-empty before launching, and treat a seat that
 reports an empty task as a re-launch, not as a position.
 
-Tell the seat to write its answer to $SP/claude.json as well as returning it.
+Tell the seat to change nothing in the repository (its brief is its only
+hold) and to write its answer to $SP/claude.json as well as returning it.
 Task notifications truncate long results, and digging the full object back out
 of the workflow journal costs a round trip you do not need.
 
@@ -349,8 +354,8 @@ Write the same change the other seats were pointed at (`git diff main...HEAD` wh
 
 ```text
 Claude's seat — Workflow agent(), same rules as architect mode:
-  agent("Review the uncommitted diff in <REPO>. Findings return only via the
-         structured output.",
+  agent("Review the uncommitted diff in <REPO>. Change nothing in the repository.
+         Findings return only via the structured output.",
         {model: 'opus', effort: 'xhigh', schema: <find-schema>})
 ```
 
