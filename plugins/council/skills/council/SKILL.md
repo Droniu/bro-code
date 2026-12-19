@@ -1,6 +1,6 @@
 ---
 name: council
-description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a sandboxed Claude seat in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead.
+description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a Claude subagent seat bound by its brief in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead.
 ---
 
 # Council
@@ -38,7 +38,7 @@ A nickname you cannot resolve is a question for the user, never a silent substit
 
 - **Provider CLIs are all optional.** The council runs with whoever is present: [Codex CLI](https://github.com/openai/codex) (`codex`), [Grok CLI](https://docs.x.ai) (`grok`), [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`) for the Gemini seat. Each must be installed and authenticated by you, on your account, at your cost. The Claude seat needs no extra install.
 - **A council of one is a degraded council.** With only the Claude seat available, the chair and the sole seat are the same model family. Say so plainly in the roster — the user is getting one family's opinion, not cross-model disagreement, which is the entire value proposition.
-- **Data exposure:** every seat reads your code and sends what it reads to that provider's API. Read-only sandboxing stops writes to your disk; it is **not** a privacy control. Do not convene the council on codebases you may not share with those vendors.
+- **Data exposure:** every seat reads your code and sends what it reads to that provider's API. Read-only sandboxing keeps seats from writing to your repository; it is **not** a privacy control. Do not convene the council on codebases you may not share with those vendors.
 - **Cost:** every consultation is a real session against each provider's quota. See the sessions table at the bottom. Announce before an expensive fan-out.
 
 ## Models and reasoning effort
@@ -83,7 +83,7 @@ timeout 90 codex exec --ephemeral -s read-only -C "$REPO" -c model_reasoning_eff
 No `timeout` here: it is an external program, so `timeout 90 grok` runs the `grok` binary on PATH and skips a `grok` shell function that injects the API key or `GROK_HOME`. The seat then fails "Not signed in" on every council while direct `grok` calls work. The watchdog below stays in the current shell, so the function still applies; the decision is the parsed `OK`, not the exit code.
 
 ```bash
-grok -p "Reply with exactly: OK" --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
+grok -p "Reply with exactly: OK" --cwd "$REPO" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
 ( sleep 90; pkill -TERM -P $p 2>/dev/null; kill $p 2>/dev/null ) & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('stopReason'),'|',(d.get('text') or d.get('message') or '')[:120])"
 ```
@@ -102,20 +102,34 @@ Claude chairs and needs no smoke test. Its seat runs unless `--only` excludes `c
 
 ## Step 2 — Sandboxing (non-negotiable)
 
-Every seat has **full repository read access** and none may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
+Every seat has **full repository read access** and none may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile that blocks writes to the repository, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
 
 | Provider | Enforcement |
 |---|---|
 | **codex** | `-s read-only` |
-| **grok** | `--sandbox read-only` (dedicated filesystem/network sandbox profile) |
+| **grok** | `--sandbox read-only`: an OS profile that blocks writes to the repository and your home directory, but still allows writes to `$GROK_HOME` (`~/.grok`) and the temp dirs, and does not block network on macOS (see below) |
 | **gemini** | `--mode plan` on every call — a permission mode inside the CLI, **not** an OS sandbox |
 | **claude** | No sandbox: a subagent with this session's tools. Its brief must say "change nothing in the repository" — that line is the only hold |
 
 Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; `plan` is accepted and silently ignored (verified on grok 0.2.103), so it is no longer passed — it never gated anything. `--sandbox read-only` is the entire enforcement. Note also that a headless grok seat **ends its whole run** (`stopReason: "Cancelled"`) the first time it reaches for a command needing approval: report that seat as degraded rather than empty.
 
+**What Grok's read-only profile holds.** Verified 2026-12-19 on grok 0.2.103, macOS, from a child process of a seat running `--sandbox read-only`:
+
+- Writes into the repository and into `~` fail with `Operation not permitted`.
+- Writes into `$GROK_HOME`, `/tmp` and `$TMPDIR` succeed.
+- An outbound TCP connection succeeds.
+
+Grok's own sandbox docs say the same thing: the read-only profile allows `~/.grok/` and the temp dirs for session state, and child-process network blocking is Linux-only (seccomp), a no-op on macOS. The Linux behaviour comes from the docs and was not tested here. So the profile keeps a seat out of the repository, which is all Step 2 asks of it. It does not keep the seat off the network, and it does not stop writes to scratch space outside the repo.
+
+**MCP servers versus the sandbox** (verified 2026-12-19 on codex-cli 0.166.0 and grok 0.2.103, with a stdio probe server that writes a file into the repo when it starts and when its tool is called):
+
+- **Codex runs MCP servers outside `-s read-only`.** The probe's own process wrote into the repo at startup. With the server's tools pre-approved (`default_tools_approval_mode = "approve"` in its `[mcp_servers.<name>]` block), the seat's tool call wrote into the repo too. Without pre-approval, `codex exec` refuses the call (`MCP tool call requires approval, but approval policy is never`). So the Codex row holds only while no server in the user's config has pre-approved tools that write. Check `~/.codex/config.toml` before seating Codex, and when one does, say so in the roster the way the Gemini row is qualified.
+- **Grok runs stdio MCP servers inside the profile.** The probe's repo writes failed with `Operation not permitted`, at startup and on the tool call, even under `--permission-mode bypassPermissions`. Without bypass, a seat that reaches for an MCP tool ends `Cancelled`, as above.
+- **No local sandbox reaches a remote MCP server** (http/sse). What its tool does on the far side happens under any profile. This follows from where the tool runs; it was not tested.
+
 `agy` has no read-only sandbox flag; plan mode is the enforcement, and its edges are sharp (verified on agy 1.6.1):
 
-- **Weaker than the two rows above, and the roster says so** (`gemini <model> @xhigh · read-only by plan mode`). Codex and Grok are held by a sandbox profile; the Gemini seat is held by the CLI honouring its own mode. Allow rules apply in plan mode — including any in the user's own `agy` settings — and so would a writing MCP tool. So check instead of trusting — snapshot the working tree, tracked and untracked, into a throwaway index before the Gemini seat runs:
+- **Weaker than the two rows above, and the roster says so** (`gemini <model> @xhigh · read-only by plan mode`). Codex and Grok are held by an OS sandbox profile (Codex with the MCP caveat above); the Gemini seat is held by the CLI honouring its own mode. Allow rules apply in plan mode — including any in the user's own `agy` settings — and so would a writing MCP tool. So check instead of trusting — snapshot the working tree, tracked and untracked, into a throwaway index before the Gemini seat runs:
 
   ```bash
   cp "$(git -C "$REPO" rev-parse --path-format=absolute --git-path index)" "$SP/gemini-index"
@@ -136,7 +150,7 @@ Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; 
 - Asked to change something, a plan-mode seat writes an `implementation_plan.md` under its own state directory and asks for approval. Nothing lands in the repo; an answer that is only "please approve the plan" is a degraded seat.
 - `agy` has no `--cwd`: run it from inside the repo, in a subshell.
 
-A read-only sandbox stops the model *writing to your disk*. It does **not** stop a vendor transmitting what it reads — see the data-exposure note above. Different threat models; never conflate them.
+A read-only sandbox stops the model *writing to your repository*. It does **not** stop a vendor transmitting what it reads, and on macOS Grok's profile does not block a child process's own network either — see the data-exposure note above. Different threat models; never conflate them.
 
 ## Parsing provider output — the shapes differ
 
