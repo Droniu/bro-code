@@ -28,7 +28,7 @@ When the Claude seat runs the **same model as the chair**, say so in the roster 
 | `opus`, `sonnet`, `haiku`, `fable` | claude | the `--claude-model` value |
 | `astra`, `sol`, `terra`, `luna`, `gpt-*`, `codex` | codex | `.models[].slug` in `~/.codex/models_cache.json` (`gpt-6 astra` → `gpt-6-astra`) |
 | `grok*` | grok | `grok models` |
-| `neon`, `carbon`, `hydrogen`, `helium`, `gemini*` | gemini | `agy models`, effort suffix stripped (`gemini-4-neon-high` → `gemini-4-neon`) |
+| `neon`, `carbon`, `hydrogen`, `helium`, `gemini*` | gemini | `agy models`, effort suffix stripped (`gemini-4-neon-high` → `gemini-4-neon`); `neon` is `gemini-4-neon`, never an orchestrator slug |
 
 A nickname you cannot resolve is a question for the user, never a silent substitution into somebody else's default.
 
@@ -50,7 +50,7 @@ Discover capabilities instead of assuming them:
 
 - **Codex model**: read the `model` key from `~/.codex/config.toml` if the file exists; otherwise omit `-m` and let the CLI use its default. Report whichever applies in the roster.
 - **Grok model**: `grok models` prints the catalog and marks the default; pin one with `-m <slug>`. Confirm the served model post-hoc from `.modelUsage` in the response envelope and report that.
-- **Gemini model**: default `gemini-4-neon`, overridden only by `--gemini-model`. `agy models` lists one slug per effort level (`gemini-4-neon-low` … `gemini-4-neon-xhigh`); pass the **bare** slug plus `--effort` — a suffixed slug combined with `--effort` is rejected as a conflict. The catalog follows the signed-in plan: when it lists no slug for the requested model, say so and ask — never substitute. `agy` also serves Claude models; a Claude slug in this seat is a second Claude seat, not another family — refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
+- **Gemini model**: default `gemini-4-neon`, overridden only by `--gemini-model`. `agy models` lists one slug per effort level (`gemini-4-neon-low` … `gemini-4-neon-xhigh`); pass the **bare** slug plus `--effort` — a suffixed slug combined with `--effort` is rejected as a conflict. Slugs listed with no effort suffix (`gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`) take no effort at all — `--effort` is rejected as unsupported, so drop the flag and put "effort: n/a" in the roster; seat one only when the user names it. The catalog follows the signed-in plan: when it lists no slug for the requested model, say so and ask — never substitute. `agy` also serves Claude models; a Claude slug in this seat is a second Claude seat, not another family — refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
 - **Claude seat**: default `opus`, overridden only by `--claude-model`. **Never let the seat inherit the session model.** Workflow's `agent()` defaults to the main-loop model when `model:` is omitted — pass `model:` explicitly on every seat call, both modes. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
 
 **Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, gemini per model (`gemini-4-neon`: `low…xhigh`), claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster (`agy` rejects it up front and lists the levels the model does take). **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
@@ -108,7 +108,14 @@ Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; 
 
 `agy` has no read-only sandbox flag; plan mode is the enforcement, and its edges are sharp (verified on agy 1.6.1):
 
-- **Weaker than the two rows above, and the roster says so** (`gemini <model> @xhigh · read-only by plan mode`). Codex and Grok are held by a sandbox profile; the Gemini seat is held by the CLI honouring its own mode. Allow rules apply in plan mode — including any in the user's own `agy` settings — and so would a writing MCP tool. So check instead of trusting: record `git -C "$REPO" status --porcelain` before the Gemini seat runs and compare when it returns. Any difference is reported against the seat, first thing in the synthesis.
+- **Weaker than the two rows above, and the roster says so** (`gemini <model> @xhigh · read-only by plan mode`). Codex and Grok are held by a sandbox profile; the Gemini seat is held by the CLI honouring its own mode. Allow rules apply in plan mode — including any in the user's own `agy` settings — and so would a writing MCP tool. So check instead of trusting — snapshot the working tree, tracked and untracked, into a throwaway index before the Gemini seat runs:
+
+  ```bash
+  cp "$(git -C "$REPO" rev-parse --path-format=absolute --git-path index)" "$SP/gemini-index"
+  GIT_INDEX_FILE="$SP/gemini-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/gemini-index" git -C "$REPO" write-tree > "$SP/gemini-tree.before"
+  ```
+
+  Rerun the second line into `gemini-tree.after` when the seat returns and compare the two ids. `git status` is not a substitute: it lists paths, so a second edit to an already-modified file reads the same before and after. Gitignored paths are not covered. Any difference is reported against the seat, first thing in the synthesis.
 - **No `--mode` means no gate at all.** A headless run without it wrote files and ran shell commands with nobody asked. `--mode plan` goes on every Gemini seat call — smoke test, fan-out, rebuttal, refutation, and any retry.
 - **In plan mode a shell command ends the whole run**: exit 0, `status: "SUCCESS"`, an empty `response`, and `denied_actions: [{"action":"command",…}]`. The seat has file reading, listing, and search tools and nothing else, and it has to be told so. Write this access note to `$SP/gemini-access.txt` and prepend it to the Gemini seat's brief — it describes the seat's tools, not the question, so the brief proper stays identical across seats:
 
@@ -203,9 +210,12 @@ grok -p "$(cat "$SP/brief.md")" --cwd "$REPO" $GROK_MODEL_ARGS \
 ```bash
 # gemini — no --cwd, so run from the repo. --mode plan is the read-only
 # enforcement; the access note (Step 2) goes in front of the shared brief.
-# Bare model slug + --effort. Real object lands at .structured_output
+# Bare model slug + --effort. Real object lands at .structured_output.
+# $GEMINI_MODEL and $GEMINI_EFFORT stand for the resolved slug and level: write
+# them into the command literally — shell state does not survive between Bash
+# calls, and an unset variable must not quietly become a different model.
 (cd "$REPO" && agy -p "$(cat "$SP/gemini-access.txt" "$SP/brief.md")" \
-  --model "${GEMINI_MODEL:-gemini-4-neon}" --effort "${GEMINI_EFFORT:-xhigh}" \
+  --model "$GEMINI_MODEL" --effort "$GEMINI_EFFORT" \
   --mode plan --json-schema "$SP/arch-schema.json" \
   --output-format json --print-timeout 15m > "$SP/gemini.json")
 ```
@@ -322,14 +332,17 @@ grok -p "Review the uncommitted changes in this repository. Report findings matc
 ```bash
 # gemini — plan mode has no shell, so it cannot run git diff: hand it the diff
 # as a file. A dedicated input dir keeps the other seats' outputs out of reach.
-mkdir -p "$SP/gemini-in" && git -C "$REPO" diff HEAD > "$SP/gemini-in/review.diff"
-(cd "$REPO" && agy -p "$(cat "$SP/gemini-access.txt") Review the change in $SP/gemini-in/review.diff against this repository: read the diff, then the files it touches. Report findings matching the schema. failure_scenario must be concrete." \
-  --model "${GEMINI_MODEL:-gemini-4-neon}" --effort "${GEMINI_EFFORT:-xhigh}" \
+# The diff comes from a throwaway index so untracked files are in it — the seat
+# has no shell to discover them — and an empty diff stops the launch.
+mkdir -p "$SP/gemini-in" && cp "$(git -C "$REPO" rev-parse --path-format=absolute --git-path index)" "$SP/review-index"
+GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" diff --cached HEAD > "$SP/gemini-in/review.diff"
+[ -s "$SP/gemini-in/review.diff" ] && (cd "$REPO" && agy -p "$(cat "$SP/gemini-access.txt") Review the change in $SP/gemini-in/review.diff against this repository: read the diff, then the files it touches. Report findings matching the schema. failure_scenario must be concrete." \
+  --model "$GEMINI_MODEL" --effort "$GEMINI_EFFORT" \
   --mode plan --add-dir "$SP/gemini-in" --json-schema "$SP/find-schema.json" \
   --output-format json --print-timeout 15m > "$SP/gemini-find.json")
 ```
 
-Write the same diff the other seats were pointed at (`git diff main...HEAD` when the user named a base). An empty `review.diff` is a chair error to fix before launch, not a seat with no findings.
+Write the same change the other seats were pointed at (`git diff main...HEAD` when the user named a base, with no throwaway index needed). An empty `review.diff` is a chair error to fix before launch, not a seat with no findings.
 
 ```text
 Claude's seat — Workflow agent(), same rules as architect mode:

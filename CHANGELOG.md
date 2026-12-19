@@ -18,11 +18,13 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 - Read-only enforcement for the Gemini seat is `--mode plan` on every call:
   headless `agy` without a mode edits files and runs commands unasked.
   It is a permission mode inside the CLI, not an OS sandbox, so the chair
-  compares the working tree before and after the seat runs.
+  snapshots the working tree into a throwaway index before and after the seat
+  runs.
 - An access note for the Gemini seat's brief: plan mode has no shell, and one
   attempted command ends the run with exit 0 and an empty answer. The review
   seat gets the diff as a file through `--add-dir` instead of running
-  `git diff`.
+  `git diff`; the diff includes untracked files, and an empty one stops the
+  launch.
 - Failure handling for the Gemini seat: exit 0 with `denied_actions` is a
   degraded seat, and an exhausted plan meter is quota, not auth.
 
@@ -92,6 +94,9 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   wall.
 - Follow-ups repeat the access flags: `agy` reads the mode per process, so a
   plan-mode conversation resumed without `--mode plan` can write.
+- `auto` maps to `--mode auto --sandbox`: bare `auto` lets the model re-run a
+  blocked command with the sandbox bypassed. Every Gemini run is snapshotted,
+  and a consultant with no shell gets a read-and-advise mandate.
 
 ### 0.1.0 — 2026-09-10
 
