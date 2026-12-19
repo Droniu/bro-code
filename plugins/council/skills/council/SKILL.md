@@ -1,6 +1,6 @@
 ---
 name: council
-description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok) plus a sandboxed Claude seat in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead.
+description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a sandboxed Claude seat in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead.
 ---
 
 # Council
@@ -17,9 +17,9 @@ Claude Code chairs. Every model — including Claude — argues from a seat with
 /council review --base main          review against a base branch
 ```
 
-Flags: `--only codex,claude` select seats — the chair always remains; omitting `claude` from the list drops Claude's seat too · `--model <m>` override the Codex model · `--claude-model <opus|sonnet|haiku>` override the Claude seat model (default `opus`) · `--grok-model <slug>` pin the Grok seat model (default: the CLI's own default) · `--effort <low|medium|high|xhigh|max>` override fan-out effort (clamped per provider).
+Flags: `--only codex,claude` select seats — the chair always remains; omitting `claude` from the list drops Claude's seat too · `--model <m>` override the Codex model · `--claude-model <opus|sonnet|haiku>` override the Claude seat model (default `opus`) · `--grok-model <slug>` pin the Grok seat model (default: the CLI's own default) · `--gemini-model <slug>` pin the Gemini seat model (default `gemini-4-neon`) · `--effort <low|medium|high|xhigh|max>` override fan-out effort (clamped per provider).
 
-When the Claude seat runs the **same model as the chair**, say so in the roster — a sibling instance holds no stake in the outcome, but the chair reasons the way its sibling argues; weigh cross-family agreement (codex+grok) a notch higher that run.
+When the Claude seat runs the **same model as the chair**, say so in the roster — a sibling instance holds no stake in the outcome, but the chair reasons the way its sibling argues; weigh agreement among the other families (codex, grok, gemini) a notch higher that run.
 
 **Users name seats by model nickname**, not by provider — "drop grok, just fable and astra". Resolve nicknames before anything else:
 
@@ -28,6 +28,7 @@ When the Claude seat runs the **same model as the chair**, say so in the roster 
 | `opus`, `sonnet`, `haiku`, `fable` | claude | the `--claude-model` value |
 | `astra`, `sol`, `terra`, `luna`, `gpt-*`, `codex` | codex | `.models[].slug` in `~/.codex/models_cache.json` (`gpt-6 astra` → `gpt-6-astra`) |
 | `grok*` | grok | `grok models` |
+| `neon`, `carbon`, `hydrogen`, `helium`, `gemini*` | gemini | `agy models`, effort suffix stripped (`gemini-4-neon-high` → `gemini-4-neon`); `neon` is `gemini-4-neon`, never an orchestrator slug |
 
 A nickname you cannot resolve is a question for the user, never a silent substitution into somebody else's default.
 
@@ -35,7 +36,7 @@ A nickname you cannot resolve is a question for the user, never a silent substit
 
 ## Prerequisites, cost, and data exposure
 
-- **Provider CLIs are all optional.** The council runs with whoever is present: [Codex CLI](https://github.com/openai/codex) (`codex`), [Grok CLI](https://docs.x.ai) (`grok`). Each must be installed and authenticated by you, on your account, at your cost. The Claude seat needs no extra install.
+- **Provider CLIs are all optional.** The council runs with whoever is present: [Codex CLI](https://github.com/openai/codex) (`codex`), [Grok CLI](https://docs.x.ai) (`grok`), [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`) for the Gemini seat. Each must be installed and authenticated by you, on your account, at your cost. The Claude seat needs no extra install.
 - **A council of one is a degraded council.** With only the Claude seat available, the chair and the sole seat are the same model family. Say so plainly in the roster — the user is getting one family's opinion, not cross-model disagreement, which is the entire value proposition.
 - **Data exposure:** every seat reads your code and sends what it reads to that provider's API. Read-only sandboxing stops writes to your disk; it is **not** a privacy control. Do not convene the council on codebases you may not share with those vendors.
 - **Cost:** every consultation is a real session against each provider's quota. See the sessions table at the bottom. Announce before an expensive fan-out.
@@ -43,31 +44,32 @@ A nickname you cannot resolve is a question for the user, never a silent substit
 ## Models and reasoning effort
 
 **Always state the roster with model and effort before running**, so the user knows what they paid for:
-`Council: codex <model> @xhigh · grok <model> @high · claude opus @xhigh — chaired by claude (no seat)`
+`Council: codex <model> @xhigh · grok <model> @high · gemini <model> @xhigh · claude opus @xhigh — chaired by claude (no seat)`
 
 Discover capabilities instead of assuming them:
 
 - **Codex model**: read the `model` key from `~/.codex/config.toml` if the file exists; otherwise omit `-m` and let the CLI use its default. Report whichever applies in the roster.
 - **Grok model**: `grok models` prints the catalog and marks the default; pin one with `-m <slug>`. Confirm the served model post-hoc from `.modelUsage` in the response envelope and report that.
+- **Gemini model**: default `gemini-4-neon`, overridden only by `--gemini-model`. `agy models` lists one slug per effort level (`gemini-4-neon-low` … `gemini-4-neon-xhigh`); pass the **bare** slug plus `--effort` — a suffixed slug combined with `--effort` is rejected as a conflict. Slugs listed with no effort suffix (`gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`) take no effort at all — `--effort` is rejected as unsupported, so drop the flag and put "effort: n/a" in the roster; seat one only when the user names it. The catalog follows the signed-in plan: when it lists no slug for the requested model, say so and ask — never substitute. `agy` also serves Claude models; a Claude slug in this seat is a second Claude seat, not another family — refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
 - **Claude seat**: default `opus`, overridden only by `--claude-model`. **Never let the seat inherit the session model.** Workflow's `agent()` defaults to the main-loop model when `model:` is omitted — pass `model:` explicitly on every seat call, both modes. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
 
-**Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster. **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
+**Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, gemini per model (`gemini-4-neon`: `low…xhigh`), claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster (`agy` rejects it up front and lists the levels the model does take). **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
 
-| Stage | Codex | Grok | Claude |
-|---|---|---|---|
-| Fan-out (positions / findings) | `xhigh` | `high` | `xhigh` |
-| Rebuttal / refutation | `high` | `medium` | `high` |
+| Stage | Codex | Grok | Gemini | Claude |
+|---|---|---|---|---|
+| Fan-out (positions / findings) | `xhigh` | `high` | `xhigh` | `xhigh` |
+| Rebuttal / refutation | `high` | `medium` | `high` | `high` |
 
-Ceiling asymmetry is real (claude reaches `max`, codex `xhigh`, grok `xhigh` where effort applies at all): when providers disagree, some of that gap is intensity rather than judgment. Say so instead of scoring it as pure signal.
+Ceiling asymmetry is real (claude reaches `max`, codex `xhigh`, gemini `xhigh`, grok `xhigh` where effort applies at all): when providers disagree, some of that gap is intensity rather than judgment. Say so instead of scoring it as pure signal.
 
 ## Step 1 — Detect providers, then smoke-test them
 
-`command -v` plus an auth file proves nothing: a CLI can be installed, authenticated, and still fail every call — a broken helper binary, an exhausted quota, a revoked token. **Preflight every seat with a real call, and let the answer decide the roster.** Two one-turn `low`-effort sessions buy you a roster that is actually true.
+`command -v` plus an auth file proves nothing: a CLI can be installed, authenticated, and still fail every call — a broken helper binary, an exhausted quota, a revoked token. **Preflight every seat with a real call, and let the answer decide the roster.** One one-turn `low`-effort session per external seat buys you a roster that is actually true.
 
 Run each block as its **own** Bash call — one long chained command trips the permission splitter and stalls the whole detection step waiting for approval.
 
 ```bash
-SP="<session scratchpad dir>/council"; mkdir -p "$SP"; command -v codex; command -v grok
+SP="<session scratchpad dir>/council"; mkdir -p "$SP"; command -v codex; command -v grok; command -v agy
 ```
 
 ```bash
@@ -80,7 +82,15 @@ timeout 90 grok -p "Reply with exactly: OK" --output-format json --max-turns 1 >
 python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('stopReason'),'|',(d.get('text') or d.get('message') or '')[:120])"
 ```
 
-A seat that does not come back `OK` **is not on the roster**. Name it and its reason in one line and convene without it. Two seats announced honestly beat three announced and two retracted mid-run.
+```bash
+(cd "$SP" && timeout 90 agy -p "Reply with exactly: OK" --model gemini-4-neon --effort low --mode plan \
+  --output-format json > "$SP/smoke-gemini.json"); echo "gemini exit=$?"
+python3 -c "import json;d=json.load(open('$SP/smoke-gemini.json'));print(d.get('status'),'|',(d.get('response') or d.get('error') or '')[:120])"
+```
+
+Smoke the model the seat will run (`--gemini-model` when given): a plan without that model fails here, not mid-council. `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
+
+A seat that does not come back `OK` **is not on the roster**. Name it and its reason in one line and convene without it. Two seats announced honestly beat four announced and two retracted mid-run.
 
 Claude chairs and needs no smoke test. Its seat runs unless `--only` excludes `claude`.
 
@@ -92,30 +102,56 @@ Every seat has **full repository read access**, enforced read-only: reads everyt
 |---|---|
 | **codex** | `-s read-only` |
 | **grok** | `--sandbox read-only` (dedicated filesystem/network sandbox profile) |
+| **gemini** | `--mode plan` on every call — a permission mode inside the CLI, **not** an OS sandbox |
 
 Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; `plan` is accepted and silently ignored (verified on grok 0.2.103), so it is no longer passed — it never gated anything. `--sandbox read-only` is the entire enforcement. Note also that a headless grok seat **ends its whole run** (`stopReason: "Cancelled"`) the first time it reaches for a command needing approval: report that seat as degraded rather than empty.
+
+`agy` has no read-only sandbox flag; plan mode is the enforcement, and its edges are sharp (verified on agy 1.6.1):
+
+- **Weaker than the two rows above, and the roster says so** (`gemini <model> @xhigh · read-only by plan mode`). Codex and Grok are held by a sandbox profile; the Gemini seat is held by the CLI honouring its own mode. Allow rules apply in plan mode — including any in the user's own `agy` settings — and so would a writing MCP tool. So check instead of trusting — snapshot the working tree, tracked and untracked, into a throwaway index before the Gemini seat runs:
+
+  ```bash
+  cp "$(git -C "$REPO" rev-parse --path-format=absolute --git-path index)" "$SP/gemini-index"
+  GIT_INDEX_FILE="$SP/gemini-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/gemini-index" git -C "$REPO" write-tree > "$SP/gemini-tree.before"
+  ```
+
+  Rerun the second line into `gemini-tree.after` when the seat returns and compare the two ids. `git status` is not a substitute: it lists paths, so a second edit to an already-modified file reads the same before and after. Gitignored paths are not covered. Any difference is reported against the seat, first thing in the synthesis.
+- **No `--mode` means no gate at all.** A headless run without it wrote files and ran shell commands with nobody asked. `--mode plan` goes on every Gemini seat call — smoke test, fan-out, rebuttal, refutation, and any retry.
+- **In plan mode a shell command ends the whole run**: exit 0, `status: "SUCCESS"`, an empty `response`, and `denied_actions: [{"action":"command",…}]`. The seat has file reading, listing, and search tools and nothing else, and it has to be told so. Write this access note to `$SP/gemini-access.txt` and prepend it to the Gemini seat's brief — it describes the seat's tools, not the question, so the brief proper stays identical across seats:
+
+  ```text
+  Access note: this session is read-only and has no shell. Attempting a shell
+  command ends your run with no answer. Use only your file reading, listing,
+  and search tools. Answer directly; do not write a plan document.
+  ```
+
+- **Do not buy the shell back with allow rules.** `--settings '{"permissions":{"allow":["command(git diff)"]}}'` does let a plan-mode seat run that command, but `git diff --output=<file>` then writes inside the repo with only the model's manners in the way. A review seat gets the diff as a file instead (see review mode).
+- Asked to change something, a plan-mode seat writes an `implementation_plan.md` under its own state directory and asks for approval. Nothing lands in the repo; an answer that is only "please approve the plan" is a degraded seat.
+- `agy` has no `--cwd`: run it from inside the repo, in a subshell.
 
 A read-only sandbox stops the model *writing to your disk*. It does **not** stop a vendor transmitting what it reads — see the data-exposure note above. Different threat models; never conflate them.
 
 ## Parsing provider output — the shapes differ
 
-Envelope shapes verified 2026-09-12 against codex-cli 0.153.2 and grok 0.2.103. These CLIs version independently of this skill — treat envelope drift as an expected failure mode, not a surprise.
+Envelope shapes verified 2026-09-12 against codex-cli 0.153.2 and grok 0.2.103, and 2026-12-19 against agy 1.6.1. These CLIs version independently of this skill — treat envelope drift as an expected failure mode, not a surprise.
 
 | Provider | Where the object actually is |
 |---|---|
 | **codex** | Bare JSON, written straight to the `-o` file |
 | **grok** | Wrapped — real object at **`.structuredOutput`**. Siblings: `.text` (same thing, stringified), `.thought`, `.usage`, `.modelUsage` |
+| **gemini** | Wrapped — real object at **`.structured_output`**. Siblings: `.status`, `.response` (prose, with the object repeated inside it), `.conversation_id`, `.num_turns`, `.usage`, `.denied_actions` (only when something was denied), `.error` (failures only) |
 
 ```bash
 extract() {  # $1 = provider, $2 = file
   case "$1" in
     grok) python3 -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1]))['structuredOutput']))" "$2" ;;
+    gemini) python3 -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1]))['structured_output']))" "$2" ;;
     *)    cat "$2" ;;
   esac
 }
 ```
 
-**Parse defensively.** If the expected shape is missing (schema change in a newer CLI), fall back to capturing the raw text output, report that provider as **degraded** in the synthesis, and never fabricate structure that isn't there. `.usage.total_tokens` and `.modelUsage` on Grok give real per-call cost — surface it when reporting an expensive run; `.modelUsage` also names the served model.
+**Parse defensively.** If the expected shape is missing (schema change in a newer CLI), fall back to capturing the raw text output, report that provider as **degraded** in the synthesis, and never fabricate structure that isn't there. `.usage.total_tokens` and `.modelUsage` on Grok give real per-call cost — surface it when reporting an expensive run; `.modelUsage` also names the served model. Gemini's `.usage` carries token counts (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`) and no dollar figure.
 
 ## Mode: architect
 
@@ -169,6 +205,19 @@ grok -p "$(cat "$SP/brief.md")" --cwd "$REPO" $GROK_MODEL_ARGS \
   --reasoning-effort "${GROK_EFFORT:-high}" \
   --output-format json --json-schema "$(cat "$SP/arch-schema.json")" \
   --max-turns 15 > "$SP/grok.json"
+```
+
+```bash
+# gemini — no --cwd, so run from the repo. --mode plan is the read-only
+# enforcement; the access note (Step 2) goes in front of the shared brief.
+# Bare model slug + --effort. Real object lands at .structured_output.
+# $GEMINI_MODEL and $GEMINI_EFFORT stand for the resolved slug and level: write
+# them into the command literally — shell state does not survive between Bash
+# calls, and an unset variable must not quietly become a different model.
+(cd "$REPO" && agy -p "$(cat "$SP/gemini-access.txt" "$SP/brief.md")" \
+  --model "$GEMINI_MODEL" --effort "$GEMINI_EFFORT" \
+  --mode plan --json-schema "$SP/arch-schema.json" \
+  --output-format json --print-timeout 15m > "$SP/gemini.json")
 ```
 
 ```text
@@ -226,6 +275,7 @@ CONSENSUS n/N — <the agreed position>
 CONTESTED — <topic>
   codex   <position>  (assumed: <key_assumption>)
   grok    <position>  (assumed: <key_assumption>)
+  gemini  <position>  (assumed: <key_assumption>)
   claude  <position>  (assumed: <key_assumption>)
   → resolves to a disagreement about <the actual root question>
 CHANGED POSITION — <who moved, after what argument>
@@ -279,6 +329,21 @@ grok -p "Review the uncommitted changes in this repository. Report findings matc
   --max-turns 20 > "$SP/grok-find.json"
 ```
 
+```bash
+# gemini — plan mode has no shell, so it cannot run git diff: hand it the diff
+# as a file. A dedicated input dir keeps the other seats' outputs out of reach.
+# The diff comes from a throwaway index so untracked files are in it — the seat
+# has no shell to discover them — and an empty diff stops the launch.
+mkdir -p "$SP/gemini-in" && cp "$(git -C "$REPO" rev-parse --path-format=absolute --git-path index)" "$SP/review-index"
+GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" diff --cached HEAD > "$SP/gemini-in/review.diff"
+[ -s "$SP/gemini-in/review.diff" ] && (cd "$REPO" && agy -p "$(cat "$SP/gemini-access.txt") Review the change in $SP/gemini-in/review.diff against this repository: read the diff, then the files it touches. Report findings matching the schema. failure_scenario must be concrete." \
+  --model "$GEMINI_MODEL" --effort "$GEMINI_EFFORT" \
+  --mode plan --add-dir "$SP/gemini-in" --json-schema "$SP/find-schema.json" \
+  --output-format json --print-timeout 15m > "$SP/gemini-find.json")
+```
+
+Write the same change the other seats were pointed at (`git diff main...HEAD` when the user named a base, with no throwaway index needed). An empty `review.diff` is a chair error to fix before launch, not a seat with no findings.
+
 ```text
 Claude's seat — Workflow agent(), same rules as architect mode:
   agent("Review the uncommitted diff in <REPO>. Findings return only via the
@@ -316,20 +381,20 @@ You have the final say. If a finding survived every model but you can read the c
 
 Every consultation is a real session doing real work against each provider's quota.
 
-Full roster is 3 seats — codex, grok, claude. Sessions per run:
+Full roster is 4 seats — codex, grok, gemini, claude. Sessions per run:
 
 | Command | Sessions |
 |---|---|
-| `architect --solo` | 3 |
-| `architect` | 6 (3 fan-out + 3 rebuttal) |
-| `review` | 3 |
-| `review --deep` | 3 + one per critical/high finding |
+| `architect --solo` | 4 |
+| `architect` | 8 (4 fan-out + 4 rebuttal) |
+| `review` | 4 |
+| `review --deep` | 4 + one per critical/high finding |
 
 - `--deep` is the expensive path — never make it the default
-- **Cap every seat.** Grok takes `--max-turns`; wrap codex in `timeout 900`; give the Claude seat an explicit turn budget in its brief plus a wall-clock watchdog. An uncapped seat can run for hours and return nothing, turning a three-seat council into one.
+- **Cap every seat.** Grok takes `--max-turns`; wrap codex in `timeout 900`; gemini takes `--print-timeout` (a timeout returns partial output); give the Claude seat an explicit turn budget in its brief plus a wall-clock watchdog. An uncapped seat can run for hours and return nothing, turning a four-seat council into one.
 - **Say how long it will take.** A seat with repo access runs for minutes, not seconds, and a full architect run with the rebuttal round can take half an hour. Quote that up front — half an hour is a different product from "a couple of minutes".
-- Announce before an expensive fan-out: *"3 seats, repo access, ~30 min, 6 sessions. Go?"*
-- **Report what it cost.** Grok's envelope carries `total_cost_usd` and `usage`, codex reports tokens. Add one spend line to the synthesis for a metered run, and write "cost not reported" rather than implying it was free.
+- Announce before an expensive fan-out: *"4 seats, repo access, ~30 min, 8 sessions. Go?"*
+- **Report what it cost.** Grok's envelope carries `total_cost_usd` and `usage`, codex reports tokens, gemini reports tokens and — on a subscription login — draws down a plan quota: run `agy usage` before and after and report the change in the five-hour and weekly meters. Add one spend line to the synthesis for a metered run, and write "cost not reported" rather than implying it was free.
 - Narrow with `--only` or `--effort medium` when the question doesn't warrant full depth
 
 ## Failure handling
@@ -341,6 +406,8 @@ Providers fail independently and that is fine. A dead provider is a smaller coun
 - **Grok quota, not auth.** `429`, `subscription:free-usage-exhausted`, `You've reached your free Grok Build usage limit`, or `reauthable: false` all mean the seat is out of budget. `grok login` fixes none of them — report "grok seat out of quota", give the reset window if the error carries one, and convene without it. One repo-reading seat can eat most of a free daily allowance in a single run.
 - **Grok auth routing.** Invoke `grok` by name so a shell function that exports `XAI_API_KEY` or relocates `GROK_HOME` still applies; calling a resolved binary path silently drops to the free tier. `grok models` prints the route in use, and `.modelUsage` names the model actually served — `grok-4.5` served as `grok-4.5-build-free` is a degraded seat, not the model you asked for.
 - Genuine auth errors (`invalid_grant: Refresh token has been revoked`) can be triggered by token rotation racing a parallel fan-out → re-run `grok login`
+- **Gemini: exit 0 is not success.** A seat that hit the permission wall exits 0 with `status: "SUCCESS"` and an empty `response`; check for a non-empty `.structured_output` and an absent `.denied_actions`. Denied → the seat reached for a shell despite the access note: report it degraded, re-launch once at most.
+- **Gemini quota.** Subscription logins meter Gemini models on a five-hour window under a weekly cap (`agy usage`). An exhausted meter is an out-of-quota seat with a reset time, not an auth problem. AI credits are off unless the user enabled them in their own settings — never switch them on to finish a run.
 - **Schema-valid is not evidence of work.** A seat can return well-formed JSON without ever opening the repo. No `file:line` citation, or a single-turn finish, means it did not read your code — mark it degraded and say which.
 - Timeout → report partial council; do not silently drop a member. A late seat that lands after you called it dead reopens the synthesis; never publish a verdict a background seat is still contradicting
 

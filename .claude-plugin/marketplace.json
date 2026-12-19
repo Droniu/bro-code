@@ -9,12 +9,12 @@
   "plugins": [
     {
       "name": "council",
-      "description": "Multi-model council: fan a question or diff out to Codex, Grok, and a sandboxed Claude seat, run an anonymized rebuttal round, synthesize with disagreements surfaced",
+      "description": "Multi-model council: fan a question or diff out to Codex, Grok, Gemini, and a sandboxed Claude seat, run an anonymized rebuttal round, synthesize with disagreements surfaced",
       "source": "./plugins/council"
     },
     {
       "name": "consult",
-      "description": "Consult one other model — Codex, Grok, or a Claude model — on the issue at hand, with the same access as the current session",
+      "description": "Consult one other model — Codex, Grok, Gemini, or a Claude model — on the issue at hand, with the same access as the current session",
       "source": "./plugins/consult"
     },
     {

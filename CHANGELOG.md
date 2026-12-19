@@ -6,6 +6,28 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.3.0 — 2026-12-19
+
+#### Added
+
+- Gemini seat, run through the Antigravity CLI (`agy`): default model
+  `gemini-4-neon`, a `--gemini-model` flag, nicknames (`neon`, `carbon`,
+  `hydrogen`, `helium`, `gemini*`), its own smoke test, effort row, envelope
+  parsing (`.structured_output`), and quota reporting via `agy usage`. A full
+  roster is now four seats.
+- Read-only enforcement for the Gemini seat is `--mode plan` on every call:
+  headless `agy` without a mode edits files and runs commands unasked.
+  It is a permission mode inside the CLI, not an OS sandbox, so the chair
+  snapshots the working tree into a throwaway index before and after the seat
+  runs.
+- An access note for the Gemini seat's brief: plan mode has no shell, and one
+  attempted command ends the run with exit 0 and an empty answer. The review
+  seat gets the diff as a file through `--add-dir` instead of running
+  `git diff`; the diff includes untracked files, and an empty one stops the
+  launch.
+- Failure handling for the Gemini seat: exit 0 with `denied_actions` is a
+  degraded seat, and an exhausted plan meter is quota, not auth.
+
 ### 0.2.0 — 2026-09-12
 
 #### Added
@@ -60,6 +82,21 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.2.0 — 2026-12-19
+
+#### Added
+
+- Gemini consultants through the Antigravity CLI (`agy`): provider signals
+  (`gemini*`, `neon`, `carbon`, `hydrogen`, `helium`), catalog and effort
+  resolution from `agy models`, a permission-mode mapping, run and follow-up
+  commands, and failure detection for a run that exits 0 at the permission
+  wall.
+- Follow-ups repeat the access flags: `agy` reads the mode per process, so a
+  plan-mode conversation resumed without `--mode plan` can write.
+- `auto` maps to `--mode auto --sandbox`: bare `auto` lets the model re-run a
+  blocked command with the sandbox bypassed. Every Gemini run is snapshotted,
+  and a consultant with no shell gets a read-and-advise mandate.
 
 ### 0.1.0 — 2026-09-10
 
