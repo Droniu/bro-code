@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "council",
-      "description": "Multi-model council: fan a question or diff out to Codex, Grok, Gemini, and a sandboxed Claude seat, run an anonymized rebuttal round, synthesize with disagreements surfaced",
+      "description": "Multi-model council: fan a question or diff out to Codex, Grok, Gemini, and a Claude subagent seat bound by its brief, run an anonymized rebuttal round, synthesize with disagreements surfaced",
       "source": "./plugins/council"
     },
     {

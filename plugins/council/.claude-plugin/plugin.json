@@ -1,7 +1,7 @@
 {
   "name": "council",
-  "version": "0.3.2",
-  "description": "Multi-model council: fan a question or diff out to Codex, Grok, Gemini, and a sandboxed Claude seat, run an anonymized rebuttal round, synthesize with disagreements surfaced",
+  "version": "0.3.3",
+  "description": "Multi-model council: fan a question or diff out to Codex, Grok, Gemini, and a Claude subagent seat bound by its brief, run an anonymized rebuttal round, synthesize with disagreements surfaced",
   "author": {
     "name": "Droniu",
     "email": "droniu@droniu.dev"

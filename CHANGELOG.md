@@ -6,6 +6,24 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.3.3 — 2026-12-19
+
+#### Fixed
+
+- The grok smoke test now runs with `--cwd "$REPO" --sandbox read-only`, like
+  every other grok call. It used to run unsandboxed in the session's
+  working directory.
+- The Claude seat is no longer described as sandboxed in the plugin,
+  marketplace and skill descriptions. Nothing sandboxes it; its brief is the
+  only hold.
+
+#### Added
+
+- Step 2 documents what MCP servers do under each sandbox, verified with a
+  probe server. Codex runs them outside `-s read-only`, so a pre-approved
+  writing tool can change the repo. Grok runs stdio servers inside
+  `--sandbox read-only`. No local sandbox reaches a remote MCP server.
+
 ### 0.3.2 — 2026-12-19
 
 #### Fixed
