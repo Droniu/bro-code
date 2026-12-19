@@ -306,6 +306,62 @@
       "confidence": "high"
     },
     {
+      "id": "kong-1",
+      "kind": "bug",
+      "repo": "https://github.com/alecthomas/kong",
+      "license": "MIT",
+      "base": "59826d1ee06907a204dbf270be624bdfdd53de30",
+      "head": "ff164468ad52f13b250bac98443c1bc81bb9772b",
+      "fix": "27d969c48021af998beb4ce2b0f89ccc71d3ff02",
+      "head_date": "2026-07-05",
+      "diff_lines": 59,
+      "language": "go",
+      "truth": [
+        {
+          "file": "callbacks.go",
+          "lines": [
+            146,
+            153
+          ],
+          "description": "isExplicitMethod now rejects every compiler-generated promoted method wrapper, assuming the embedded value that declares the hook will be visited on its own. But walkEmbedded skips unexported fields, so a hook declared on an unexported embedded struct (type CLI struct{ options } with func (*options) AfterApply() error) is no longer found anywhere and silently never runs."
+        },
+        {
+          "file": "callbacks.go",
+          "lines": [
+            160,
+            165
+          ],
+          "description": "getMethods only collects explicit methods from the values walkEmbedded visits and has no fallback to the promoted method on the parent, so hooks (BeforeApply/AfterApply/etc.) reachable only through an unexported anonymous field are dropped."
+        }
+      ],
+      "link_evidence": "Fix commit 27d969c (PR #620) message: 'In #616, Kong stopped calling compiler-generated promoted methods... the callback search introduced by #616 rejected that wrapper and could not visit `options` through reflection.' Head ff16446 is PR #616. The fix adds a fallback in the getMethods function head rewrote; git blame on the fix parent attributes getExplicitMethod/isExplicitMethod and the changed getMethods line to ff16446. Before head, getMethod (which accepts promoted wrappers) was used, so the hook ran.",
+      "confidence": "high"
+    },
+    {
+      "id": "clap-1",
+      "kind": "bug",
+      "repo": "https://github.com/clap-rs/clap",
+      "license": "MIT OR Apache-2.0",
+      "base": "63d73bcf3569bf695d7adef7d7f6d621ac02e4d1",
+      "head": "3604b13117cbb652c10bb44b228b300d543dcc80",
+      "fix": "af904ae2d76234593c81029df9fc3017e4520790",
+      "head_date": "2026-01-26",
+      "diff_lines": 20,
+      "language": "rust",
+      "truth": [
+        {
+          "file": "clap_builder/src/parser/parser.rs",
+          "lines": [
+            135,
+            138
+          ],
+          "description": "When the current positional has value_terminator(\"--\"), a bare `--` is now consumed only as that positional's terminator and no longer sets trailing_values / start_trailing. Escape semantics are lost: with cmd1 (num_args(1..), value_terminator(\"--\")) and cmd2 (last(true)), `do -- after` now fails with an unknown-argument error for 'after' (cmd2 requires trailing values), whereas before it parsed cmd2=[\"after\"]. Later hyphen-looking args are also parsed as flags instead of values."
+        }
+      ],
+      "link_evidence": "Fix af904ae2 'fix(parser): Resolve regression with value_terminator/last' deletes exactly the 4-line `else if ... check_terminator(...)` branch that head added and moves the check into the trailing-values branch (counting `--` as both escape and terminator). git blame on the fix parent 36eb896 attributes lines 135-138 solely to 3604b131. Between head and fix there are only test commits that document the broken behavior (tests needed `do -- -- after`), which the fix reverts to `do -- after`.",
+      "confidence": "high"
+    },
+    {
       "id": "hono-c1",
       "kind": "clean",
       "repo": "https://github.com/honojs/hono",

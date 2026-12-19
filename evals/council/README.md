@@ -65,7 +65,7 @@ Useful `run.py` flags:
 
 ## Cost and quota
 
-A `--deep` run is four fan-out sessions plus one refutation session per critical or high finding, and often takes 20 to 40 minutes. The full suite (17 cases × 2 runs) is 34 of those. On subscriptions, spread it over several days.
+A `--deep` run is four fan-out sessions plus one refutation session per critical or high finding, and often takes 20 to 40 minutes. The full suite (19 cases × 2 runs) is 38 of those. On subscriptions, spread it over several days.
 
 Grok's free tier usually runs out within a run or two. An out-of-quota seat is recorded, not retried, and each seat's numbers use only the runs where it answered. Check the seat-availability table before comparing seats.
 
