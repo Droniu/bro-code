@@ -77,8 +77,11 @@ timeout 90 codex exec --ephemeral -s read-only -c model_reasoning_effort=low \
   -o "$SP/smoke-codex.txt" < /dev/null "Reply with exactly: OK"; echo "codex exit=$?"; cat "$SP/smoke-codex.txt"
 ```
 
+No `timeout` here: it is an external program, so `timeout 90 grok` runs the `grok` binary on PATH and skips a `grok` shell function that injects the API key or `GROK_HOME`. The seat then fails "Not signed in" on every council while direct `grok` calls work. The watchdog below stays in the current shell, so the function still applies; the decision is the parsed `OK`, not the exit code.
+
 ```bash
-timeout 90 grok -p "Reply with exactly: OK" --output-format json --max-turns 1 > "$SP/smoke-grok.json"; echo "grok exit=$?"
+grok -p "Reply with exactly: OK" --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
+( sleep 90; pkill -TERM -P $p 2>/dev/null; kill $p 2>/dev/null ) & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('stopReason'),'|',(d.get('text') or d.get('message') or '')[:120])"
 ```
 
@@ -404,7 +407,7 @@ Providers fail independently and that is fine. A dead provider is a smaller coun
 - Missing/unauthenticated → skip, name it in the roster
 - Non-JSON despite schema → parse what you can (see the defensive-parsing rule), report the provider as degraded, never fabricate its position
 - **Grok quota, not auth.** `429`, `subscription:free-usage-exhausted`, `You've reached your free Grok Build usage limit`, or `reauthable: false` all mean the seat is out of budget. `grok login` fixes none of them — report "grok seat out of quota", give the reset window if the error carries one, and convene without it. One repo-reading seat can eat most of a free daily allowance in a single run.
-- **Grok auth routing.** Invoke `grok` by name so a shell function that exports `XAI_API_KEY` or relocates `GROK_HOME` still applies; calling a resolved binary path silently drops to the free tier. `grok models` prints the route in use, and `.modelUsage` names the model actually served — `grok-4.5` served as `grok-4.5-build-free` is a degraded seat, not the model you asked for.
+- **Grok auth routing.** Invoke `grok` by name so a shell function that exports `XAI_API_KEY` or relocates `GROK_HOME` still applies; calling a resolved binary path silently drops to the free tier. The same goes for anything that execs `grok` itself: `timeout`, `env`, `nohup`, `xargs`, `bash -c`/`zsh -c`. If the CLI says "Not signed in" while a plain `grok -p` works, this is why — remove the wrapper, don't run `grok login`. `grok models` prints the route in use, and `.modelUsage` names the model actually served — `grok-4.5` served as `grok-4.5-build-free` is a degraded seat, not the model you asked for.
 - Genuine auth errors (`invalid_grant: Refresh token has been revoked`) can be triggered by token rotation racing a parallel fan-out → re-run `grok login`
 - **Gemini: exit 0 is not success.** A seat that hit the permission wall exits 0 with `status: "SUCCESS"` and an empty `response`; check for a non-empty `.structured_output` and an absent `.denied_actions`. Denied → the seat reached for a shell despite the access note: report it degraded, re-launch once at most.
 - **Gemini quota.** Subscription logins meter Gemini models on a five-hour window under a weekly cap (`agy usage`). An exhausted meter is an out-of-quota seat with a reset time, not an auth problem. AI credits are off unless the user enabled them in their own settings — never switch them on to finish a run.
