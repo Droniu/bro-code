@@ -16,6 +16,11 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 - The Claude seat is no longer described as sandboxed in the plugin,
   marketplace and skill descriptions. Nothing sandboxes it; its brief is the
   only hold.
+- Step 2 no longer calls grok's `--sandbox read-only` a "filesystem/network
+  sandbox". It blocks writes to the repo and `~`, but still allows writes to
+  `$GROK_HOME` and the temp dirs, and on macOS it does not block network.
+  This was verified live and agrees with grok's docs. The "stops writes to
+  your disk" claims now say "repository".
 
 #### Added
 
