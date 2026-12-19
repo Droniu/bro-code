@@ -45,8 +45,8 @@ Prerequisites: `git`, Python 3.11+, `claude`, and whichever seat CLIs you have (
 python3 evals/council/harness/prepare.py
 
 # 2. Check the commands, then run. Resumable: finished runs are skipped.
-python3 evals/council/harness/run.py --dry-run --case 'zod-1'
-python3 evals/council/harness/run.py --case 'zod-1' --runs 1      # smoke test
+python3 evals/council/harness/run.py --dry-run --case 'marshmallow-1'
+python3 evals/council/harness/run.py --case 'marshmallow-1' --runs 1      # smoke test
 python3 evals/council/harness/run.py                              # full suite, 2 runs per case
 
 # 3. Score. --no-judge is free and deterministic, but leaves out-of-window findings unjudged.
@@ -65,7 +65,7 @@ Useful `run.py` flags:
 
 ## Cost and quota
 
-A `--deep` run is four fan-out sessions plus one refutation session per critical or high finding, and often takes 20 to 40 minutes. The full suite (16 cases × 2 runs) is 32 of those. On subscriptions, spread it over several days.
+A `--deep` run is four fan-out sessions plus one refutation session per critical or high finding, and often takes 20 to 40 minutes. The full suite (17 cases × 2 runs) is 34 of those. On subscriptions, spread it over several days.
 
 Grok's free tier usually runs out within a run or two. An out-of-quota seat is recorded, not retried, and each seat's numbers use only the runs where it answered. Check the seat-availability table before comparing seats.
 

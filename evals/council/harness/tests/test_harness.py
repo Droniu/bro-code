@@ -220,7 +220,10 @@ class PrepareTest(unittest.TestCase):
             g("init", "-q", "-b", "main")
             write(up / "src" / "a.py", "x = 1\n")
             write(up / "gone.txt", "old\n")
-            g("add", "-A"), g("commit", "-q", "-m", "base")
+            write(up / ".gitignore", "gen/\n")
+            write(up / "gen" / ".gitkeep", "")
+            g("add", "-A"), g("add", "-f", "gen/.gitkeep")  # force-added, like hono
+            g("commit", "-q", "-m", "base")
             base = g("rev-parse", "HEAD")
             write(up / "src" / "a.py", "x = 2\n")
             (up / "gone.txt").unlink()
@@ -250,6 +253,9 @@ class PrepareTest(unittest.TestCase):
                 self.assertEqual(f("diff", "--name-only", "base", "review").split(),
                                  ["gone.txt", "src/a.py"])
                 self.assertEqual(f("status", "--porcelain"), "")
+                for ref, sha in (("base", base), ("review", head)):
+                    self.assertEqual(f("rev-parse", f"{ref}^{{tree}}"),
+                                     g("rev-parse", f"{sha}^{{tree}}"), ref)
 
 
 class RunTest(unittest.TestCase):

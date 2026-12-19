@@ -70,8 +70,10 @@ def build_fixture(case: dict, force: bool) -> Path:
     dest.mkdir(parents=True)
 
     git(["init", "--quiet", "--initial-branch", "review"], cwd=dest)
+    # --force on every add: the worktree only holds files from the upstream tree,
+    # and upstream may track files its own .gitignore excludes.
     write_tree(source, case["base"], dest)
-    git(["add", "--all"], cwd=dest)
+    git(["add", "--all", "--force"], cwd=dest)
     git(["commit", "--quiet", "--no-verify", "--allow-empty", "-m", "Base snapshot"],
         cwd=dest, env=IDENT)
     git(["branch", "base"], cwd=dest)
@@ -81,7 +83,7 @@ def build_fixture(case: dict, force: bool) -> Path:
         if child.name != ".git":
             shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
     write_tree(source, case["head"], dest)
-    git(["add", "--all"], cwd=dest)
+    git(["add", "--all", "--force"], cwd=dest)
     git(["commit", "--quiet", "--no-verify", "-m", "Change under review"], cwd=dest, env=IDENT)
 
     if not git(["diff", "--stat", "base", "review"], cwd=dest).strip():
