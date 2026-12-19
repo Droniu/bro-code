@@ -116,7 +116,7 @@ Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; 
 **What Grok's read-only profile holds.** Verified 2026-12-19 on grok 0.2.103, macOS, from a child process of a seat running `--sandbox read-only`:
 
 - Writes into the repository and into `~` fail with `Operation not permitted`.
-- Writes into `$GROK_HOME`, `/private/tmp` and `$TMPDIR` succeed.
+- Writes into `$GROK_HOME`, `/tmp` and `$TMPDIR` succeed.
 - An outbound TCP connection succeeds.
 
 Grok's own sandbox docs say the same thing: the read-only profile allows `~/.grok/` and the temp dirs for session state, and child-process network blocking is Linux-only (seccomp), a no-op on macOS. The Linux behaviour comes from the docs and was not tested here. So the profile keeps a seat out of the repository, which is all Step 2 asks of it. It does not keep the seat off the network, and it does not stop writes to scratch space outside the repo.
