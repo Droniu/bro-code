@@ -32,7 +32,7 @@ Every case-run executes `/council review --deep` once. That run's artifacts are 
 
 A single-seat stage stands in for running that model alone. The comparison is fair on findings but not on cost. Non-deep chair synthesis is not measured directly. A seat counts only in runs where it answered: when the chair's roster marks it degraded, absent, or out of quota, or its output carries a failure signal, it is left out of that run's seat stage.
 
-Every finding goes to an LLM judge (`claude -p --model haiku`) with the change, the code around the cited line, the known bug, and the fix commit. The judge labels it:
+Every finding goes to an LLM judge (`claude -p --model sonnet`, set with `--judge-model`) with the change, the code around the cited line, the known bug, and the fix commit. A finding is the known bug only if its claim would stop being true once the fix is applied. The judge labels it:
 
 - `tp`: it identifies the known bug, from any file or line
 - `fp`: the code contradicts it
@@ -93,6 +93,7 @@ Grok's free tier usually runs out within a run or two. An out-of-quota seat is r
 - The chair writes `report.json` and copies the scratchpad because the harness asks it to, in a note appended after the `/council` command. That note is the only intervention, and the skill itself is unchanged. The note never names the benchmark, but the chair can still tell it is being recorded.
 - Clean controls are best-effort. A commit with no known bug may still have an undiscovered one, so its findings judged `plausible` are reported separately, not as false positives.
 - Each case runs twice. Treat single-digit differences between stages as noise.
+- The judge is a model. The same finding reworded (a seat's raw claim vs the chair's merged one) can land on different labels. `classifications.json` lists every verdict with its reason, so spot-check close calls.
 
 ## Harness tests
 

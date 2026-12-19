@@ -9,7 +9,7 @@ final report.
 Each bug case is one defect, possibly at several locations. A stage finds it
 when any of its findings is judged to be that defect; recall counts it once.
 
-Judging: every finding goes to an LLM judge (claude -p, haiku by default) with
+Judging: every finding goes to an LLM judge (claude -p, sonnet by default) with
 the change, the code around the cited line, the known bug, and the fix. The
 judge labels it known_bug, false_positive, plausible_other, or unclear, from
 any file or line. Verdicts are cached; judge failures are not. --no-judge
@@ -149,7 +149,8 @@ class JudgeClassifier:
             "- known_bug: the finding identifies the known bug's root cause. It counts "
             "when the finding cites a different file or line, or describes a different "
             "symptom of the same cause. A generic remark that the area is fragile, or a "
-            "different defect in the same code, does not.\n"
+            "different defect in the same code, does not. Test: if the finding's claim "
+            "would still be true after the fix commit is applied, it is NOT known_bug.\n"
             "- false_positive: the code contradicts the claim. The scenario is "
             "unreachable, already handled, misreads the code, or is only a style opinion.\n"
             "- plausible_other: a real defect the evidence supports, other than the known bug.\n"
@@ -461,7 +462,7 @@ def main() -> int:
     ap.add_argument("--case", action="append", help="case id glob (repeatable)")
     ap.add_argument("--no-judge", action="store_true",
                     help="line-window matching only; no precision")
-    ap.add_argument("--judge-model", default="haiku")
+    ap.add_argument("--judge-model", default="sonnet")
     ap.add_argument("--include-leaky", action="store_true",
                     help="also score runs flagged for suspected answer-key leakage")
     ap.add_argument("--runs-dir", type=Path, default=RUNS_DIR)
