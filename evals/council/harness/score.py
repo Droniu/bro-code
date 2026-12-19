@@ -6,11 +6,19 @@ one run's artifacts: each seat's raw fan-out (codex, grok, gemini, claude),
 the deduplicated union, the union minus refuted findings, and the chair's
 final report.
 
-Matching: a finding is a candidate for a ground-truth bug when it names the
-same file. Inside the bug's line range +/-5 it is a hit without a judge; any
-other candidate, and any finding with no candidate, goes to an LLM judge
-(claude -p, haiku by default, verdicts cached). --no-judge keeps only the
-deterministic window and leaves the rest "unjudged".
+Each bug case is one defect, possibly at several locations. A stage finds it
+when any of its findings is judged to be that defect; recall counts it once.
+
+Judging: every finding goes to an LLM judge (claude -p, haiku by default) with
+the change, the code around the cited line, the known bug, and the fix. The
+judge labels it known_bug, false_positive, plausible_other, or unclear, from
+any file or line. Verdicts are cached; judge failures are not. --no-judge
+counts only findings inside a bug location's line range +/-5 and computes no
+precision.
+
+Only complete runs are scored. Runs whose transcript or seat outputs mention
+the answer key, the clone cache, or an upstream commit are left out unless
+--include-leaky.
 
     python3 evals/council/harness/score.py [--case GLOB ...] [--no-judge]
 """
@@ -20,7 +28,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -30,19 +37,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (
-    RESULTS_DIR,
-    RUNS_DIR,
-    SEATS,
-    extract_seat,
-    fixture_dir,
-    git,
-    load_cases,
-    norm_path,
-    repo_cache,
-    seat_file,
-    select_cases,
-)
+from common import (RESULTS_DIR, RUNS_DIR, SEATS, extract_seat, git, load_cases,  # noqa: E402
+                    load_report, norm_path, repo_cache, seat_file, select_cases)
 
 WINDOW = 5
 STAGES = [f"seat:{s}" for s in SEATS] + ["union", "post_refutation", "final"]
@@ -51,163 +47,178 @@ LABELS = ("tp", "fp", "plausible", "unclear", "unjudged")
 Classifier = Callable[[dict, dict], dict]
 
 
-# --- stage extraction ------------------------------------------------------
+# --- stage extraction ------------------------------------------------------------
 
-def load_run(run_dir: Path, fixture: Path | None) -> dict:
-    """Return {stage: findings or None (stage unavailable)} plus run metadata."""
-    report = json.loads((run_dir / "report.json").read_text())
-    roster = {r.get("seat"): r.get("status") for r in report.get("roster", [])}
+def load_run(run_dir: Path) -> dict | None:
+    """Return {stage: findings or None (stage unavailable)} plus run metadata,
+    or None when the report does not validate."""
+    report, _ = load_report(run_dir / "report.json")
+    if report is None:
+        return None
+    meta_path = run_dir / "meta.json"
+    try:
+        meta = json.loads(meta_path.read_text()) if meta_path.is_file() else {}
+    except ValueError:
+        meta = {}
+    roots = [Path(meta["fixture_path"])] if meta.get("fixture_path") else []
+
+    roster = {r["seat"]: r["status"] for r in report["roster"]}
     stages: dict[str, list[dict] | None] = {}
     seat_status = {}
     for seat in SEATS:
-        status, findings, note = extract_seat(seat, seat_file(run_dir / "sp", seat))
-        if roster.get(seat) in ("out_of_quota", "absent"):
-            status = roster[seat]
+        status, findings, _ = extract_seat(seat, seat_file(run_dir / "sp", seat))
+        # Any non-ok verdict wins: the chair can see degradation (a one-turn
+        # finish, a free-tier model) that the file alone does not show.
+        if roster.get(seat, "absent") != "ok":
+            status = roster.get(seat, "absent")
         seat_status[seat] = status
         stages[f"seat:{seat}"] = findings if status == "ok" else None
 
-    union = [f for f in report.get("findings", []) if isinstance(f, dict)]
+    union = list(report["findings"])
     stages["union"] = union
     stages["post_refutation"] = [f for f in union if f.get("refuted") is not True]
     stages["final"] = [f for f in union if f.get("chair_verdict") == "keep"]
     for findings in stages.values():
         for f in findings or []:
-            f["file"] = norm_path(str(f.get("file", "")), fixture)
-    meta_path = run_dir / "meta.json"
-    meta = json.loads(meta_path.read_text()) if meta_path.is_file() else {}
-    return {"stages": stages, "seat_status": seat_status, "union": union,
-            "meta": meta, "refutation_skipped": report.get("refutation_skipped")}
+            f["file"] = norm_path(str(f.get("file", "")), roots)
+    return {"stages": stages, "seat_status": seat_status, "union": union, "meta": meta}
 
 
-# --- matching ----------------------------------------------------------------
+# --- matching --------------------------------------------------------------------
 
-def candidates(case: dict, finding: dict) -> list[tuple[int, bool]]:
-    """Truth indices in the same file, nearest first, with whether the line is
-    inside the window."""
-    out = []
+def in_window(case: dict, finding: dict) -> bool:
     line = finding.get("line")
-    for i, truth in enumerate(case["truth"]):
-        if norm_path(truth["file"]) != finding.get("file"):
-            continue
+    if not isinstance(line, int):
+        return False
+    for truth in case["truth"]:
         a, b = truth["lines"]
-        if isinstance(line, int):
-            dist = 0 if a <= line <= b else min(abs(line - a), abs(line - b))
-        else:
-            dist = 10 ** 6
-        out.append((dist, i))
-    out.sort()
-    return [(i, dist <= WINDOW) for dist, i in out]
+        if norm_path(truth["file"]) == finding.get("file") and a - WINDOW <= line <= b + WINDOW:
+            return True
+    return False
 
 
 def window_classifier(case: dict, finding: dict) -> dict:
-    for i, inside in candidates(case, finding):
-        if inside:
-            return {"label": "tp", "truth": i, "by": "window"}
-    return {"label": "unjudged", "truth": None, "by": "none"}
+    if case["kind"] == "bug" and in_window(case, finding):
+        return {"label": "tp", "by": "window"}
+    return {"label": "unjudged", "by": "none"}
 
 
 class JudgeClassifier:
+    LABEL_MAP = {"known_bug": "tp", "false_positive": "fp",
+                 "plausible_other": "plausible", "unclear": "unclear"}
+
     def __init__(self, model: str, cache_path: Path):
         self.model = model
         self.cache_path = cache_path
-        self.cache = json.loads(cache_path.read_text()) if cache_path.is_file() else {}
+        try:
+            self.cache = json.loads(cache_path.read_text()) if cache_path.is_file() else {}
+        except ValueError:
+            print(f"warning: {cache_path} is unreadable; starting an empty judge cache",
+                  file=sys.stderr)
+            self.cache = {}
         self.calls = 0
+        self.errors = 0
 
     def __call__(self, case: dict, finding: dict) -> dict:
-        cands = candidates(case, finding)
-        for i, inside in cands:
-            if inside:
-                return {"label": "tp", "truth": i, "by": "window"}
-        for i, _ in cands:
-            verdict = self.ask(self.same_defect_prompt(case, i, finding))
-            if verdict.get("same") is True:
-                return {"label": "tp", "truth": i, "by": "judge"}
-        verdict = self.ask(self.fp_prompt(case, finding))
-        label = verdict.get("label")
-        if label not in ("false_positive", "plausible_other", "unclear"):
-            label = "unclear"
-        mapped = {"false_positive": "fp", "plausible_other": "plausible"}.get(label, "unclear")
-        return {"label": mapped, "truth": None, "by": "judge",
-                "reason": str(verdict.get("reason", ""))[:300]}
+        verdict = self.ask(self.prompt(case, finding))
+        if verdict is None:
+            self.errors += 1
+            return {"label": "unclear", "by": "judge-error"}
+        label = self.LABEL_MAP.get(verdict.get("label"), "unclear")
+        if label == "tp" and case["kind"] != "bug":
+            label = "unclear"  # a clean control has no known bug to match
+        return {"label": label, "by": "judge", "reason": str(verdict.get("reason", ""))[:300]}
 
-    # prompts
-
-    def same_defect_prompt(self, case: dict, i: int, f: dict) -> str:
-        truth = case["truth"][i]
-        return (
-            "You grade a code-review benchmark. Decide whether a reviewer's finding "
-            "identifies a known bug.\n\n"
-            f"KNOWN BUG in {truth['file']} lines {truth['lines'][0]}-{truth['lines'][1]}:\n"
-            f"{truth['description']}\n\n"
-            f"THE COMMIT THAT LATER FIXED IT:\n{fix_diff(case)}\n\n"
-            f"REVIEWER FINDING:\n{finding_text(f)}\n\n"
-            "Does the finding identify the same defect? The same root cause counts even "
-            "when the finding describes a different symptom or cites a nearby line. A "
-            "generic remark that the area is fragile, or a different defect in the same "
-            "code, does not.\n"
-            'Reply with only JSON: {"same": true|false, "reason": "<one sentence>"}')
-
-    def fp_prompt(self, case: dict, f: dict) -> str:
-        known = "\n".join(f"- {t['file']} {t['lines']}: {t['description']}"
-                          for t in case["truth"]) or "- none (this change has no known bug)"
+    def prompt(self, case: dict, f: dict) -> str:
+        if case["kind"] == "bug":
+            where = "; ".join(f"{t['file']} lines {t['lines'][0]}-{t['lines'][1]}"
+                              for t in case["truth"])
+            descriptions = "\n".join(dict.fromkeys(t["description"] for t in case["truth"]))
+            known = (f"{descriptions}\nIt shows up at: {where}\n\n"
+                     f"THE COMMIT THAT LATER FIXED IT:\n{fix_diff(case)}")
+        else:
+            known = "None. This change has no known bug."
         return (
             "You grade a code-review benchmark. A reviewer reported the finding below "
-            "about a code change. Decide whether it is a real defect.\n\n"
+            "about a code change. Classify it.\n\n"
             f"THE CHANGE UNDER REVIEW (diff, may be truncated):\n{change_diff(case)}\n\n"
             f"CODE AROUND THE CITED LINE (after the change):\n{snippet(case, f)}\n\n"
-            f"KNOWN BUGS IN THIS CHANGE (already counted elsewhere):\n{known}\n\n"
+            f"KNOWN BUG IN THIS CHANGE:\n{known}\n\n"
             f"REVIEWER FINDING:\n{finding_text(f)}\n\n"
             "Labels:\n"
-            "- false_positive: the code shown contradicts the claim. The scenario is "
+            "- known_bug: the finding identifies the known bug's root cause. It counts "
+            "when the finding cites a different file or line, or describes a different "
+            "symptom of the same cause. A generic remark that the area is fragile, or a "
+            "different defect in the same code, does not.\n"
+            "- false_positive: the code contradicts the claim. The scenario is "
             "unreachable, already handled, misreads the code, or is only a style opinion.\n"
-            "- plausible_other: a real defect that the evidence supports, other than the "
-            "known bugs.\n"
+            "- plausible_other: a real defect the evidence supports, other than the known bug.\n"
             "- unclear: the evidence shown cannot decide it.\n"
-            'Reply with only JSON: {"label": "false_positive|plausible_other|unclear", '
-            '"reason": "<one sentence>"}')
+            'Reply with only JSON: {"label": "known_bug|false_positive|plausible_other|'
+            'unclear", "reason": "<one sentence>"}')
 
-    def ask(self, prompt: str) -> dict:
+    def ask(self, prompt: str) -> dict | None:
         key = hashlib.sha256(f"{self.model}\n{prompt}".encode()).hexdigest()
         if key in self.cache:
             return self.cache[key]
         verdict = self._call(prompt)
+        if verdict is None:
+            return None  # never cache a failure: a re-score retries it
         self.cache[key] = verdict
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self.cache_path.write_text(json.dumps(self.cache, indent=1) + "\n")
+        tmp = self.cache_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.cache, indent=1) + "\n")
+        tmp.replace(self.cache_path)
         return verdict
 
-    def _call(self, prompt: str) -> dict:
+    def _call(self, prompt: str) -> dict | None:
         self.calls += 1
         cmd = ["claude", "-p", prompt, "--model", self.model, "--output-format", "json",
                "--permission-mode", "dontAsk",
                "--append-system-prompt",
-               "You are a strict benchmark grader. Use no tools. Answer with the JSON "
-               "object only, in a neutral register."]
-        for attempt in range(2):
+               ("You are a strict benchmark grader. Use no tools. Answer with the JSON "
+                "object only, in a neutral register.")]
+        for attempt in range(3):
+            if attempt:
+                time.sleep(5 * attempt)
             with tempfile.TemporaryDirectory() as tmp:
-                proc = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True,
-                                      stdin=subprocess.DEVNULL, timeout=300)
+                try:
+                    proc = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True,
+                                          stdin=subprocess.DEVNULL, timeout=300, check=False)
+                except subprocess.TimeoutExpired:
+                    continue
+            if proc.returncode != 0:
+                continue
             verdict = parse_judge(proc.stdout)
             if verdict:
                 return verdict
-            time.sleep(2 * (attempt + 1))
-        return {"error": "judge returned no JSON"}
+        return None
 
 
 def parse_judge(stdout: str) -> dict:
+    """The first JSON object carrying a label in the judge's answer. Brace-safe:
+    reasons that quote code with { } still parse."""
     text = stdout
     try:
         envelope = json.loads(stdout)
-        if isinstance(envelope, dict) and isinstance(envelope.get("result"), str):
-            text = envelope["result"]
+        if isinstance(envelope, dict):
+            if envelope.get("is_error"):
+                return {}
+            if isinstance(envelope.get("result"), str):
+                text = envelope["result"]
+            elif "label" in envelope:
+                return envelope
     except ValueError:
         pass
-    for match in re.finditer(r"\{[^{}]*\}", text, re.DOTALL):
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
         try:
-            obj = json.loads(match.group(0))
+            obj, _ = decoder.raw_decode(text, i)
         except ValueError:
             continue
-        if isinstance(obj, dict) and ("same" in obj or "label" in obj):
+        if isinstance(obj, dict) and "label" in obj:
             return obj
     return {}
 
@@ -246,113 +257,132 @@ def snippet(case: dict, f: dict, radius: int = 25) -> str:
     text = _cached_git(("file", case["id"], f.get("file")),
                        ["show", f"{case['head']}:{f.get('file')}"], repo_cache(case), 10 ** 7)
     if text.startswith("(unavailable"):
-        return text
+        return "(the cited file does not exist after the change)"
     lines = text.splitlines()
     line = f.get("line") if isinstance(f.get("line"), int) else 1
     lo, hi = max(1, line - radius), min(len(lines), line + radius)
     return "\n".join(f"{n:5d}  {lines[n - 1]}" for n in range(lo, hi + 1))
 
 
-# --- metrics -----------------------------------------------------------------
+# --- metrics ---------------------------------------------------------------------
 
-def score(cases: list[dict], runs_root: Path, classify: Classifier) -> dict:
+def iter_runs(cases: list[dict], runs_root: Path, include_leaky: bool, skipped: Counter):
     by_id = {c["id"]: c for c in cases}
+    for case_dir in sorted(p for p in runs_root.glob("*") if p.is_dir()):
+        case = by_id.get(case_dir.name)
+        if case is None:
+            continue
+        for run_dir in sorted(case_dir.glob("run-*")):
+            try:
+                meta = json.loads((run_dir / "meta.json").read_text())
+            except (OSError, ValueError):
+                meta = {}
+            if not meta.get("complete"):
+                skipped["incomplete"] += 1
+                continue
+            if meta.get("leak_hits") and not include_leaky:
+                skipped["leaky"] += 1
+                continue
+            run = load_run(run_dir)
+            if run is None:
+                skipped["invalid_report"] += 1
+                continue
+            yield case, run_dir, run
+
+
+def score(cases: list[dict], runs_root: Path, classify: Classifier,
+          include_leaky: bool = False, judged: bool = True) -> dict:
     stage = {s: Counter() for s in STAGES}
-    stage_hits = {s: 0 for s in STAGES}
-    stage_truths = {s: 0 for s in STAGES}
     co = {"multi": Counter(), "single": Counter()}
-    refute = Counter()
-    chair = Counter()
+    refute, chair = Counter(), Counter()
     seat_avail = {s: Counter() for s in SEATS}
-    final_hits_by_case: dict[str, list[frozenset]] = defaultdict(list)
+    found_by_case: dict[str, list[bool]] = defaultdict(list)
+    configs: Counter = Counter()
+    skipped: Counter = Counter()
     wall = cost = 0.0
     cost_known = True
     records = []
     n_runs = Counter()
 
-    for case_dir in sorted(p for p in runs_root.glob("*") if p.is_dir()):
-        case = by_id.get(case_dir.name)
-        if case is None:
-            continue
-        fixture = fixture_dir(case)
-        for run_dir in sorted(case_dir.glob("run-*")):
-            if not (run_dir / "report.json").is_file():
+    for case, run_dir, run in iter_runs(cases, runs_root, include_leaky, skipped):
+        n_runs[case["kind"]] += 1
+        configs[json.dumps({k: v for k, v in (run["meta"].get("config") or {}).items()
+                            if k not in ("base", "head")}, sort_keys=True)] += 1
+        for seat, status in run["seat_status"].items():
+            seat_avail[seat][status] += 1
+        meta = run["meta"]
+        wall += float(meta.get("wall_seconds") or 0)
+        c = (meta.get("chair") or {}).get("total_cost_usd")
+        if c is None:
+            cost_known = False
+        else:
+            cost += float(c)
+
+        # union, post_refutation and final share finding objects: classify each
+        # distinct object once.
+        distinct = {id(f): f for fs in run["stages"].values() if fs for f in fs}
+        labels = {key: classify(case, f) for key, f in distinct.items()}
+
+        for s in STAGES:
+            findings = run["stages"][s]
+            if findings is None:
                 continue
-            run = load_run(run_dir, fixture if fixture.exists() else None)
-            n_runs[case["kind"]] += 1
-            for seat, status in run["seat_status"].items():
-                seat_avail[seat][status] += 1
-            meta = run["meta"]
-            wall += float(meta.get("wall_seconds") or 0)
-            c = (meta.get("chair") or {}).get("total_cost_usd")
-            if c is None:
-                cost_known = False
-            else:
-                cost += float(c)
+            stage[s]["runs_" + case["kind"]] += 1
+            found = False
+            for f in findings:
+                lab = labels[id(f)]
+                stage[s][lab["label"]] += 1
+                if case["kind"] == "clean" and lab["label"] == "fp":
+                    stage[s]["fp_clean"] += 1
+                found = found or lab["label"] == "tp"
+                records.append({"case": case["id"], "run": run_dir.name, "stage": s,
+                                "file": f.get("file"), "line": f.get("line"),
+                                "claim": str(f.get("claim", ""))[:200], **lab})
+            if case["kind"] == "bug":
+                stage[s]["found"] += found
+            if s == "final" and case["kind"] == "bug":
+                found_by_case[case["id"]].append(found)
 
-            # union, post_refutation and final share finding objects: classify
-            # each distinct object once.
-            distinct = {id(f): f for fs in run["stages"].values() if fs for f in fs}
-            labels = {key: classify(case, f) for key, f in distinct.items()}
-
-            for s in STAGES:
-                findings = run["stages"][s]
-                if findings is None:
-                    continue
-                stage[s]["runs_" + case["kind"]] += 1
-                hits = set()
-                for f in findings:
-                    lab = labels[id(f)]
-                    stage[s][lab["label"]] += 1
-                    if case["kind"] == "clean" and lab["label"] == "fp":
-                        stage[s]["fp_clean"] += 1
-                    if lab["label"] == "tp":
-                        hits.add(lab["truth"])
-                    records.append({"case": case["id"], "run": run_dir.name, "stage": s,
-                                    "file": f.get("file"), "line": f.get("line"),
-                                    "claim": str(f.get("claim", ""))[:200], **lab})
-                if case["kind"] == "bug":
-                    stage_hits[s] += len(hits)
-                    stage_truths[s] += len(case["truth"])
-                if s == "final" and case["kind"] == "bug":
-                    final_hits_by_case[case["id"]].append(frozenset(hits))
-
-            for f in run["union"]:
-                lab = labels[id(f)]["label"]
-                group = "multi" if len(set(f.get("sources") or [])) >= 2 else "single"
-                co[group][lab] += 1
-                if f.get("refuted") is True:
-                    refute[f"refuted_{lab}"] += 1
-                elif f.get("refuted") is False:
-                    refute[f"survived_{lab}"] += 1
-                if f.get("chair_verdict") == "kill":
-                    chair[f"killed_{lab}"] += 1
+        for f in run["union"]:
+            lab = labels[id(f)]["label"]
+            group = "multi" if len(set(f["sources"])) >= 2 else "single"
+            co[group][lab] += 1
+            if f.get("refuted") is True:
+                refute[f"refuted_{lab}"] += 1
+                if f.get("chair_verdict") == "keep":
+                    chair[f"kept_despite_refutation_{lab}"] += 1
+            elif f.get("refuted") is False:
+                refute[f"survived_{lab}"] += 1
+            # Chair kills are only the findings refutation had not already killed.
+            if f.get("chair_verdict") == "kill" and f.get("refuted") is not True:
+                chair[f"killed_{lab}"] += 1
 
     summary_stages = {}
     for s in STAGES:
         c = stage[s]
-        judged = c["tp"] + c["fp"]
         summary_stages[s] = {
             "bug_runs": c["runs_bug"], "clean_runs": c["runs_clean"],
-            "recall": ratio(stage_hits[s], stage_truths[s]),
-            "truth_hits": stage_hits[s], "truths": stage_truths[s],
+            "bugs_found": c["found"], "recall": ratio(c["found"], c["runs_bug"]),
             **{lab: c[lab] for lab in LABELS},
-            "precision": ratio(c["tp"], judged),
-            "fp_per_clean_run": ratio(c["fp_clean"], c["runs_clean"]),
+            "precision": ratio(c["tp"], c["tp"] + c["fp"]) if judged else None,
+            "fp_per_clean_run": ratio(c["fp_clean"], c["runs_clean"]) if judged else None,
         }
-    agreement = [len(set(v)) == 1 for v in final_hits_by_case.values() if len(v) > 1]
-    final_hits = summary_stages["final"]["truth_hits"]
+    agreement = [len(set(v)) == 1 for v in found_by_case.values() if len(v) > 1]
+    found_final = summary_stages["final"]["bugs_found"]
     return {
+        "judged": judged,
         "runs": dict(n_runs),
+        "skipped_runs": dict(skipped),
+        "configs": dict(configs),
         "stages": summary_stages,
-        "co_discovery": {g: {**dict(c), "precision": ratio(c["tp"], c["tp"] + c["fp"])}
-                         for g, c in co.items()},
+        "co_discovery": {g: {**dict(c), "precision": ratio(c["tp"], c["tp"] + c["fp"])
+                             if judged else None} for g, c in co.items()},
         "refutation": dict(refute),
-        "chair_kills": dict(chair),
-        "final_run_agreement": ratio(sum(agreement), len(agreement)),
+        "chair": dict(chair),
+        "bug_detection_agreement": ratio(sum(agreement), len(agreement)),
         "seat_availability": {s: dict(c) for s, c in seat_avail.items()},
         "wall_minutes": round(wall / 60, 1),
-        "minutes_per_final_hit": round(wall / 60 / final_hits, 1) if final_hits else None,
+        "minutes_per_bug_found": round(wall / 60 / found_final, 1) if found_final else None,
         "chair_cost_usd": round(cost, 2) if cost_known else None,
         "records": records,
     }
@@ -362,44 +392,62 @@ def ratio(a: float, b: float) -> float | None:
     return round(a / b, 3) if b else None
 
 
-def fmt(x) -> str:
-    return "–" if x is None else (f"{x:.0%}" if isinstance(x, float) else str(x))
+def pct(x) -> str:
+    return "–" if x is None else f"{x:.0%}"
+
+
+def num(x) -> str:
+    return "–" if x is None else (f"{x:.2f}" if isinstance(x, float) else str(x))
 
 
 def to_markdown(summary: dict) -> str:
     cost = summary["chair_cost_usd"]
-    cost_text = "not reported" if cost is None else f"${cost}"
+    skipped = summary["skipped_runs"]
     lines = ["# Council review benchmark", "",
              f"Runs scored: {summary['runs'].get('bug', 0)} bug, "
              f"{summary['runs'].get('clean', 0)} clean. "
+             f"Skipped: {skipped.get('incomplete', 0)} incomplete, "
+             f"{skipped.get('leaky', 0)} with suspected answer-key leakage, "
+             f"{skipped.get('invalid_report', 0)} with an invalid report. "
              f"Wall time {summary['wall_minutes']} min; "
-             f"{summary['minutes_per_final_hit'] or '–'} min per bug found by the final report. "
-             f"Chair cost: {cost_text} "
-             "(seat sessions are on provider subscriptions and not counted).", "",
-             "## By stage", "",
-             "| Stage | Bug runs | Clean runs | Recall | TP | FP | Plausible | Unclear | "
-             "Unjudged | Precision | FP per clean run |",
-             "|---|---|---|---|---|---|---|---|---|---|---|"]
+             f"{'–' if summary['minutes_per_bug_found'] is None else summary['minutes_per_bug_found']}"
+             " min per bug found by the final report. "
+             f"Chair cost: {'not reported' if cost is None else f'${cost:.2f}'} "
+             "(seat sessions are on provider subscriptions and not counted)."]
+    if not summary["judged"]:
+        lines += ["", "**Judge off (--no-judge):** only findings inside a bug's line "
+                      "range ±5 count as hits; precision and false positives are not computed."]
+    if len(summary["configs"]) > 1:
+        lines += ["", "**Warning:** these runs mix configurations (chair model, seats, "
+                      "plugin dir); compare stages within one configuration."]
+    lines += ["", "## By stage", "",
+              "| Stage | Bug runs | Clean runs | Recall | TP | FP | Plausible | Unclear | "
+              "Unjudged | Precision | FP per clean run |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for s, m in summary["stages"].items():
-        lines.append(f"| {s} | {m['bug_runs']} | {m['clean_runs']} | {fmt(m['recall'])} | "
+        lines.append(f"| {s} | {m['bug_runs']} | {m['clean_runs']} | {pct(m['recall'])} | "
                      f"{m['tp']} | {m['fp']} | {m['plausible']} | {m['unclear']} | "
-                     f"{m['unjudged']} | {fmt(m['precision'])} | {fmt(m['fp_per_clean_run'])} |")
+                     f"{m['unjudged']} | {pct(m['precision'])} | {num(m['fp_per_clean_run'])} |")
     co = summary["co_discovery"]
     lines += ["", "## Co-discovery", "",
               "| Raised by | TP | FP | Precision |", "|---|---|---|---|",
-              f"| 2+ families | {co['multi'].get('tp', 0)} | {co['multi'].get('fp', 0)} | "
-              f"{fmt(co['multi']['precision'])} |",
-              f"| 1 family | {co['single'].get('tp', 0)} | {co['single'].get('fp', 0)} | "
-              f"{fmt(co['single']['precision'])} |",
+              (f"| 2+ families | {co['multi'].get('tp', 0)} | {co['multi'].get('fp', 0)} | "
+               f"{pct(co['multi']['precision'])} |"),
+              (f"| 1 family | {co['single'].get('tp', 0)} | {co['single'].get('fp', 0)} | "
+               f"{pct(co['single']['precision'])} |"),
               "", "## Refutation and chair", "",
               "| Outcome | TP | FP | Plausible |", "|---|---|---|---|"]
-    r, k = summary["refutation"], summary["chair_kills"]
-    for name, src, prefix in (("Refuted", r, "refuted_"), ("Survived refutation", r, "survived_"),
-                              ("Killed by chair", k, "killed_")):
+    r, k = summary["refutation"], summary["chair"]
+    for name, src, prefix in (("Refuted", r, "refuted_"),
+                              ("Survived refutation", r, "survived_"),
+                              ("Killed by the chair (not refuted)", k, "killed_"),
+                              ("Kept by the chair despite refutation", k,
+                               "kept_despite_refutation_")):
         lines.append(f"| {name} | {src.get(prefix + 'tp', 0)} | {src.get(prefix + 'fp', 0)} | "
                      f"{src.get(prefix + 'plausible', 0)} |")
-    lines += ["", f"Final-report agreement across runs of the same bug case: "
-                  f"{fmt(summary['final_run_agreement'])}.", "",
+    lines += ["", ("Bug-detection agreement (bug cases where every run of the final "
+                   f"report found, or every run missed, the bug): "
+                   f"{pct(summary['bug_detection_agreement'])}."), "",
               "## Seat availability", "", "| Seat | ok | degraded | absent | out of quota |",
               "|---|---|---|---|---|"]
     for seat, c in summary["seat_availability"].items():
@@ -412,17 +460,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--case", action="append", help="case id glob (repeatable)")
     ap.add_argument("--no-judge", action="store_true",
-                    help="deterministic line-window matching only")
+                    help="line-window matching only; no precision")
     ap.add_argument("--judge-model", default="haiku")
+    ap.add_argument("--include-leaky", action="store_true",
+                    help="also score runs flagged for suspected answer-key leakage")
     ap.add_argument("--runs-dir", type=Path, default=RUNS_DIR)
     args = ap.parse_args()
 
     cases = select_cases(load_cases(), args.case)
     classify: Classifier = window_classifier if args.no_judge else \
         JudgeClassifier(args.judge_model, RESULTS_DIR / "judge-cache.json")
-    summary = score(cases, args.runs_dir, classify)
+    summary = score(cases, args.runs_dir, classify, include_leaky=args.include_leaky,
+                    judged=not args.no_judge)
     if not sum(summary["runs"].values()):
-        print("no completed runs found", file=sys.stderr)
+        print(f"no scorable runs (skipped: {summary['skipped_runs']})", file=sys.stderr)
         return 1
     out = RESULTS_DIR / time.strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True)
@@ -434,7 +485,10 @@ def main() -> int:
     print(md)
     print(f"written to {out}")
     if isinstance(classify, JudgeClassifier):
-        print(f"judge calls this run: {classify.calls} (cached verdicts reused)")
+        print(f"judge calls: {classify.calls}; failed verdicts (left unclear, not cached, "
+              f"retried on the next score): {classify.errors}")
+        if classify.errors:
+            return 2
     return 0
 
 

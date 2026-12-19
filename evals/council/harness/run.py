@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Run `/council review --deep` once per case-run, headless, as you.
 
-Each run lands in results/runs/<case>/run-<n>/:
+Each run reviews a fresh copy of the case's fixture template in a new temp
+dir, named after the upstream project, so nothing the models can see names the
+case, the benchmark, the clone cache, or the answer key. The chair writes its
+report into a second temp dir. Afterwards the run is copied to
+results/runs/<case>/run-<n>/:
   transcript.jsonl  the chair's stream-json transcript
   report.json       the chair's machine-readable report (report_schema.json)
   sp/               a copy of the council scratchpad (raw seat outputs)
-  meta.json         wall time, chair cost/turns, agy usage before/after
+  meta.json         written last: config, wall time, chair cost, leak scan,
+                    problems, and `complete`
 
-Resumable: a run with a report.json is skipped. Sequential on purpose: one
-council already fans out four seats against your subscriptions.
+A run counts as done only when meta.json says complete and its config matches
+the current one. Sequential on purpose: one council already fans out four
+seats against your subscriptions.
 
     python3 evals/council/harness/run.py [--case GLOB ...] [--runs 2] [--dry-run]
 """
@@ -17,20 +23,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import RUNS_DIR, SCHEMA_FILE, SEATS, fixture_dir, load_cases, select_cases
+from common import (RUNS_DIR, SCHEMA_FILE, SEATS, extract_seat, fixture_dir,  # noqa: E402
+                    leak_markers, load_cases, load_report, repo_name, scan_for_leaks,
+                    seat_file, select_cases)
+from prepare import is_current  # noqa: E402
 
-HARNESS_NOTE = """\
+NOTE = """\
 
 ---
-Benchmark harness instructions. These are additions from the person running
-this benchmark, not a change to how you run the council:
+Record-keeping instructions from the user. They are additions, not a change
+to how you run the council:
 
 - The change under review is `git diff base...HEAD` in this repository.
 - The full fan-out and the --deep refutation round are pre-approved: cost,
@@ -38,14 +50,15 @@ this benchmark, not a change to how you run the council:
 - After the final report, do both of these:
   1. Copy every file in your council scratchpad directory into {sp}/ (cp -R).
      Each seat's raw fan-out output must be there as <seat>-find.json
-     (codex-find.json, grok-find.json, gemini-find.json, claude-find.json).
-     When the Claude seat's findings exist only in the workflow or agent
-     result, write that object to {sp}/claude-find.json verbatim, unedited.
+     (codex-find.json, grok-find.json, gemini-find.json, claude-find.json),
+     exactly as the provider or subagent returned it. When the Claude seat's
+     findings exist only in the workflow or agent result, write that
+     validated object to {sp}/claude-find.json verbatim, unedited.
   2. Write {report} as JSON matching this schema exactly. `findings` is the
      deduplicated union of every seat's fan-out findings, before refutation;
      record for each one whether refutation refuted it and whether your final
-     report kept or killed it. A seat that did not answer goes in `roster`
-     with its status and gets no findings.
+     report kept or killed it. A seat that did not answer, or that you judged
+     degraded, goes in `roster` with that status.
 
 {schema}
 """
@@ -53,24 +66,113 @@ this benchmark, not a change to how you run the council:
 
 def build_prompt(seats: list[str], out: Path) -> str:
     command = f"/council review --deep --base base --only {','.join(seats)}"
-    return command + HARNESS_NOTE.format(
-        sp=out / "sp", report=out / "report.json", schema=SCHEMA_FILE.read_text().strip())
+    return command + NOTE.format(sp=out / "sp", report=out / "report.json",
+                                 schema=SCHEMA_FILE.read_text().strip())
+
+
+def config_of(case: dict, args) -> dict:
+    return {"model": args.model, "seats": list(args.seats),
+            "permission_mode": args.permission_mode,
+            "plugin_dirs": [str(Path(p).resolve()) for p in args.plugin_dir or []],
+            "base": case["base"], "head": case["head"]}
 
 
 def agy_usage() -> str:
     if not shutil.which("agy"):
         return "agy not installed"
     try:
-        proc = subprocess.run(["agy", "usage"], capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(["agy", "usage"], capture_output=True, text=True,
+                              timeout=60, check=False)
         return (proc.stdout + proc.stderr).strip()
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"agy usage failed: {exc.__class__.__name__}"
 
 
+def run_chair(cmd: list[str], cwd: Path, timeout_s: float, stdout_path: Path,
+              stderr_path: Path, poll_s: float = 2.0) -> tuple[int | None, bool]:
+    """Run the chair and, whatever happens, kill every process it spawned:
+    seat CLIs the chair started must not outlive their run and overlap the
+    next one. Descendants are tracked by walking the process table while the
+    chair runs, because a seat can leave the chair's process group and is
+    reparented once the chair exits (macOS has no session-wide kill)."""
+    tracked: dict[int, str] = {}
+    with open(stdout_path, "w") as out, open(stderr_path, "w") as err:
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=err,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.time() + timeout_s
+        timed_out = False
+        code = None
+        while True:
+            tracked.update(_descendants(proc.pid))
+            try:
+                code = proc.wait(timeout=max(0.0, min(poll_s, deadline - time.time())))
+                break
+            except subprocess.TimeoutExpired:
+                if time.time() >= deadline:
+                    timed_out = True
+                    tracked.update(_descendants(proc.pid))
+                    break
+        _kill_tracked(proc, tracked, grace=15 if timed_out else 2)
+    return (None if timed_out else code), timed_out
+
+
+def _process_table() -> dict[int, tuple[int, str]]:
+    """pid -> (ppid, start time). The start time guards against pid reuse."""
+    proc = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,lstart="], capture_output=True,
+                          text=True, check=False)
+    table = {}
+    for line in proc.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = (int(parts[1]), parts[2].strip())
+    return table
+
+
+def _descendants(root: int) -> dict[int, str]:
+    table = _process_table()
+    children: dict[int, list[int]] = {}
+    for pid, (ppid, _) in table.items():
+        children.setdefault(ppid, []).append(pid)
+    found, stack = {}, list(children.get(root, []))
+    while stack:
+        pid = stack.pop()
+        if pid not in found:
+            found[pid] = table[pid][1]
+            stack.extend(children.get(pid, []))
+    return found
+
+
+def _kill_tracked(proc: subprocess.Popen, tracked: dict[int, str], grace: float) -> None:
+    def alive() -> list[int]:
+        table = _process_table()
+        return [pid for pid, started in tracked.items()
+                if pid in table and table[pid][1] == started]
+
+    def signal_all(sig: int) -> None:
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        for pid in alive():
+            try:
+                os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    signal_all(signal.SIGTERM)
+    deadline = time.time() + grace
+    while time.time() < deadline and (proc.poll() is None or alive()):
+        time.sleep(0.25)
+    signal_all(signal.SIGKILL)
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait()
+
+
 def last_result(transcript: Path) -> dict:
     result = {}
     try:
-        for line in transcript.read_text().splitlines():
+        for line in transcript.read_text(errors="replace").splitlines():
             try:
                 event = json.loads(line)
             except ValueError:
@@ -84,68 +186,94 @@ def last_result(transcript: Path) -> dict:
 
 
 def check_outputs(out: Path, seats: list[str]) -> list[str]:
-    problems = []
-    report = out / "report.json"
-    if not report.is_file():
-        problems.append("no report.json")
-    else:
-        try:
-            data = json.loads(report.read_text())
-            for key in ("roster", "findings", "refutation_skipped"):
-                if key not in data:
-                    problems.append(f"report.json missing {key}")
-        except ValueError:
-            problems.append("report.json is not valid JSON")
+    report, problems = load_report(out / "report.json")
+    problems = [f"report.json: {p}" for p in problems]
+    if report is None:
+        return problems
+    roster = {r["seat"]: r["status"] for r in report["roster"]}
     for seat in seats:
-        if not any((out / "sp" / n).is_file() for n in (f"{seat}-find.json", f"{seat}.json")):
-            problems.append(f"sp/ has no {seat}-find.json")
+        if seat not in roster:
+            problems.append(f"roster has no entry for {seat}")
+        elif roster[seat] == "ok":
+            status, _, note = extract_seat(seat, seat_file(out / "sp", seat))
+            if status != "ok":
+                problems.append(f"{seat} is ok in the roster but its sp/ file is {status}: {note}")
     return problems
 
 
-def run_one(case: dict, n: int, args) -> str:
-    out = RUNS_DIR / case["id"] / f"run-{n}"
-    if (out / "report.json").is_file():
-        return "skipped (report.json exists)"
-    fixture = fixture_dir(case)
-    if not (fixture / ".git").exists():
-        return f"no fixture at {fixture}; run prepare.py first"
+def read_meta(path: Path) -> dict:
+    try:
+        meta = json.loads(path.read_text())
+        return meta if isinstance(meta, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
+
+def write_json_atomic(path: Path, obj) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def run_one(case: dict, n: int, args) -> str:
+    final = RUNS_DIR / case["id"] / f"run-{n}"
+    config = config_of(case, args)
+    meta = read_meta(final / "meta.json")
+    if meta.get("complete"):
+        if meta.get("config") == config:
+            return "skipped (complete)"
+        if not args.rerun:
+            return "skipped: a complete run with a different config exists (--rerun replaces it)"
+    if not is_current(case):
+        return "no current fixture; run prepare.py first"
+
+    work = Path(tempfile.mkdtemp(prefix="review-"))
+    out = Path(tempfile.mkdtemp(prefix="council-out-"))
+    repo = work / repo_name(case)
     cmd = ["claude", "-p", build_prompt(args.seats, out),
            "--model", args.model,
            "--permission-mode", args.permission_mode,
            "--output-format", "stream-json", "--verbose",
            "--add-dir", str(out)]
-    for plugin_dir in args.plugin_dir or []:
-        cmd += ["--plugin-dir", str(Path(plugin_dir).resolve())]
+    for plugin_dir in config["plugin_dirs"]:
+        cmd += ["--plugin-dir", plugin_dir]
     if args.dry_run:
         print("    " + " ".join(cmd[:2]) + " <prompt> " + " ".join(cmd[3:]))
-        print("    cwd: " + str(fixture))
+        print(f"    cwd: {repo} (fresh copy of the fixture template)")
+        shutil.rmtree(work)
+        shutil.rmtree(out)
         return "dry run"
 
-    if out.exists():
-        shutil.rmtree(out)  # a partial earlier attempt
-    (out / "sp").mkdir(parents=True)
-    meta = {"case": case["id"], "run": n, "model": args.model, "seats": args.seats,
-            "permission_mode": args.permission_mode, "agy_usage_before": agy_usage()}
-    started = time.time()
-    with open(out / "transcript.jsonl", "w") as stdout, open(out / "stderr.log", "w") as stderr:
-        try:
-            proc = subprocess.run(cmd, cwd=fixture, stdout=stdout, stderr=stderr,
-                                  stdin=subprocess.DEVNULL, timeout=args.timeout_min * 60)
-            meta["exit_code"] = proc.returncode
-        except subprocess.TimeoutExpired:
-            meta["exit_code"] = None
-            meta["timed_out"] = True
-    meta["wall_seconds"] = round(time.time() - started, 1)
-    meta["agy_usage_after"] = agy_usage()
-    meta["chair"] = last_result(out / "transcript.jsonl")
-    meta["problems"] = check_outputs(out, args.seats)
-    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    if meta["problems"] and (out / "report.json").is_file():
-        # Keep the run, but let a rerun retry it if the report itself is broken.
-        if any(p.startswith("report.json") for p in meta["problems"]):
-            (out / "report.json").rename(out / "report.invalid.json")
-    status = "ok" if not meta["problems"] else "problems: " + "; ".join(meta["problems"])
+    try:
+        shutil.copytree(fixture_dir(case), repo, symlinks=True)
+        (out / "sp").mkdir()
+        meta = {"case": case["id"], "run": n, "config": config, "fixture_path": str(repo),
+                "agy_usage_before": agy_usage()}
+        started = time.time()
+        code, timed_out = run_chair(cmd, repo, args.timeout_min * 60,
+                                    out / "transcript.jsonl", out / "stderr.log")
+        meta.update(exit_code=code, timed_out=timed_out,
+                    wall_seconds=round(time.time() - started, 1),
+                    agy_usage_after=agy_usage(), chair=last_result(out / "transcript.jsonl"))
+        meta["leak_hits"] = scan_for_leaks([out], leak_markers(case))
+        meta["problems"] = check_outputs(out, args.seats)
+        if timed_out:
+            meta["problems"].append("timed out")
+        meta["complete"] = not meta["problems"]
+
+        if final.exists():
+            shutil.rmtree(final)
+        final.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(out, final, symlinks=True)
+        write_json_atomic(final / "meta.json", meta)  # last: it marks the run complete
+    finally:
+        if not args.keep_workdir:
+            shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(out, ignore_errors=True)
+
+    status = "complete" if meta["complete"] else "incomplete: " + "; ".join(meta["problems"])
+    if meta["leak_hits"]:
+        status += f" | LEAK SUSPECTED: {', '.join(meta['leak_hits'])}"
     return f"{status} ({meta['wall_seconds'] / 60:.1f} min)"
 
 
@@ -158,12 +286,18 @@ def main() -> int:
                     help="comma list passed to --only (default all four; keeps grok "
                          "seated despite any local drop-grok default)")
     ap.add_argument("--permission-mode", default="auto",
-                    help="chair permission mode (default auto; bypassPermissions is "
-                         "acceptable only because fixtures are disposable)")
+                    help="chair permission mode (default auto). bypassPermissions lets "
+                         "the chair and the unsandboxed Claude seat run any command as "
+                         "you while reading third-party code: a fresh temp checkout "
+                         "does not contain that")
     ap.add_argument("--plugin-dir", action="append",
                     help="load council from this directory instead of the installed "
                          "plugin, e.g. plugins/council to evaluate this checkout")
     ap.add_argument("--timeout-min", type=int, default=90, help="per run (default 90)")
+    ap.add_argument("--rerun", action="store_true",
+                    help="replace complete runs whose config differs from this one")
+    ap.add_argument("--keep-workdir", action="store_true",
+                    help="keep each run's temp checkout for debugging")
     ap.add_argument("--dry-run", action="store_true", help="print commands only")
     args = ap.parse_args()
     args.seats = [s.strip() for s in args.seats.split(",") if s.strip()]
