@@ -6,6 +6,20 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.3.2 — 2026-12-19
+
+#### Fixed
+
+- Step 2 no longer says every seat is enforced read-only. It now states what
+  holds each one: an OS sandbox for Codex and Grok, a CLI permission mode for
+  Gemini, and only the brief for the Claude seat.
+- A tree difference around the Gemini seat now has a defined outcome: show
+  what changed and attribute it to that seat unless the user says otherwise.
+  The list of paths the snapshot misses now includes `.git/` and submodules.
+- The Codex smoke test passes `-C "$REPO"`: run from a scratch directory it
+  failed with "Not inside a trusted directory" and unseated a working Codex.
+  Step 1 now defines `$REPO`.
+
 ### 0.3.1 — 2026-12-19
 
 #### Fixed
