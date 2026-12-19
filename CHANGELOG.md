@@ -6,6 +6,17 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.3.2 — 2026-12-19
+
+#### Fixed
+
+- Step 2 no longer says every seat is enforced read-only: Codex and Grok are
+  held by an OS sandbox, Gemini by a CLI permission mode.
+- A tree difference around the Gemini seat is reported as a change during its
+  run, not as proof the seat wrote; the uncovered paths are listed.
+- The Codex smoke test passes `-C "$REPO"`: run from a scratch directory it
+  failed with "Not inside a trusted directory" and unseated a working Codex.
+
 ### 0.3.1 — 2026-12-19
 
 #### Fixed
