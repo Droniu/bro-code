@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Council benchmark run report",
+  "type": "object",
+  "required": ["roster", "findings", "refutation_skipped"],
+  "additionalProperties": false,
+  "properties": {
+    "roster": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seat", "model", "effort", "status", "note"],
+        "additionalProperties": false,
+        "properties": {
+          "seat": {"enum": ["codex", "grok", "gemini", "claude"]},
+          "model": {"type": "string"},
+          "effort": {"type": "string"},
+          "status": {"enum": ["ok", "degraded", "absent", "out_of_quota"]},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "findings": {
+      "description": "The deduplicated union of every seat's fan-out findings, before refutation or chair judgment.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "severity", "claim", "failure_scenario", "sources",
+                     "refuted", "refuted_by", "chair_verdict", "chair_note"],
+        "additionalProperties": false,
+        "properties": {
+          "file": {"type": "string"},
+          "line": {"type": "integer"},
+          "severity": {"enum": ["critical", "high", "medium", "low"]},
+          "claim": {"type": "string"},
+          "failure_scenario": {"type": "string"},
+          "sources": {
+            "description": "Seats that raised this finding in the fan-out.",
+            "type": "array",
+            "items": {"enum": ["codex", "grok", "gemini", "claude"]},
+            "minItems": 1
+          },
+          "refuted": {
+            "description": "true/false from the refutation round; null when the finding was not sent to refutation.",
+            "type": ["boolean", "null"]
+          },
+          "refuted_by": {
+            "type": ["string", "null"],
+            "enum": ["codex", "grok", "gemini", "claude", null]
+          },
+          "chair_verdict": {
+            "description": "keep when the finding is in the chair's final report, kill when the chair dropped it.",
+            "enum": ["keep", "kill"]
+          },
+          "chair_note": {"type": "string"}
+        }
+      }
+    },
+    "refutation_skipped": {
+      "description": "How many findings the chair did not send to refutation (medium/low).",
+      "type": "integer"
+    }
+  }
+}
