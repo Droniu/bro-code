@@ -11,11 +11,13 @@ One outside model, one issue, **the same access as this session**. You stay the 
 ## Usage
 
 ```text
-/consult gpt-6 astra (codex) on this issue
+/consult <exact slug> (codex) on this issue
 /consult grok on why the build broke — let it try fixing it
-/consult neon on whether this migration is safe to run twice
-/consult sonnet on whether SSE or websockets fits here
+/consult <family nickname> on whether this migration is safe to run twice
+/consult <claude alias> on whether SSE or websockets fits here
 ```
+
+A provider name alone (`grok`, `codex`, `gemini`, `claude`) means that provider's default model. A family nickname means its newest model.
 
 Flags: `--effort <low|medium|high|xhigh|max>` (default: this session's effort) · `--mode <plan|default|acceptEdits|auto|dontAsk|bypassPermissions>` (default: this session's permission mode).
 
@@ -23,23 +25,27 @@ Follow-ups — "ask it why", "tell codex the test passes now" — go to the same
 
 ## Step 1 — Resolve the consultant
 
-| Signal in the arguments | Provider |
-|---|---|
-| `(codex)` / `(grok)` / `(gemini)` / `(claude)` | that provider — wins over everything else |
-| `gpt-*`, `o<digit>*`, `codex` | codex |
-| `grok*` | grok |
-| `gemini*`, `neon`, `carbon`, `hydrogen`, `helium` | gemini |
-| `claude`, `opus`, `sonnet`, `haiku`, `fable` | claude |
-| no model or provider named | ask the user, offering installed providers only |
+No model and no provider named → ask the user, offering installed providers only. Otherwise the resolver picks the provider and model; this skill names no models itself.
 
-Turn spoken names into slugs (`gpt-6 astra` → `gpt-6-astra`) and **check the slug against the provider's own catalog**:
+Write the catalogs of the installed CLIs (skip a missing CLI). Run `grok models` by name in this shell: it may be a shell function the script cannot see.
 
-- **codex** — slugs in `~/.codex/models_cache.json` (`.models[].slug`, with `supported_reasoning_levels` per model). No model named → the `model` key in `~/.codex/config.toml`, else the CLI default.
-- **grok** — `grok models`. No model named → its listed default.
-- **gemini** — `agy models` (the Antigravity CLI). It lists one slug per effort level (`gemini-4-neon-low` … `gemini-4-neon-xhigh`): the model is the slug minus that suffix, and the suffixes are the efforts it takes. No model named → `gemini-4-neon`. `neon` is `gemini-4-neon`, never an orchestrator slug. The catalog follows the signed-in plan, and it also lists Claude models — those are a claude consult, not a gemini one.
-- **claude** — the Agent tool takes `opus | sonnet | haiku | fable`. No model named → `opus`. A pinned version ("opus 4.8") can't be guaranteed through an alias — say so.
+```bash
+CAT="<session scratchpad>/consult"; mkdir -p "$CAT"; grok models > "$CAT/catalog-grok.txt"; agy models > "$CAT/catalog-gemini.txt"
+```
 
-An unknown slug gets the catalog shown and a question; a CLI rejecting a model gets reported. Neither is a cue to drop `-m` and quietly run the default model instead.
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --catalog grok="$CAT/catalog-grok.txt" --catalog gemini="$CAT/catalog-gemini.txt" [--provider <p>] ["<model as the user said it>"]
+```
+
+Pass `--provider` when the user marked one (`(codex)` / `(grok)` / `(gemini)` / `(claude)`), which wins over everything else. Pass the model text as said; the script turns spaces into dashes. It reads the codex catalog (`~/.codex/models_cache.json`, hidden models excluded) itself. Precedence, first match wins: what the user named → the user's config (`~/.config/bro-code/models.json`, or `$BRO_CODE_MODELS`) → built-in defaults, which are selectors against the live catalogs, never pinned slugs.
+
+It prints `provider`, `model`, `efforts` (the levels the catalog lists; `null` = unknown), `source`, and `effort` when the config sets one. Report `source` in the roster.
+
+- **`error`** — show the `candidates` and ask. A nickname matching several providers is the same question. An `error` is never a cue to drop `-m` and quietly run some default. The single exception is codex with no catalog file: run it without `-m` and say "CLI default (no model catalog)".
+- **gemini** — the model is a bare slug; the catalog's per-effort suffixes are already folded into `efforts`. The resolver never returns a Claude slug for gemini, even though `agy` lists some: Claude models are a claude consult.
+- **claude** — the model is an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: say so.
+
+A CLI rejecting the resolved model gets reported, not retried on another model.
 
 `command -v codex` / `command -v grok` / `command -v agy` must succeed. Invoke them by name, never by a resolved binary path — `grok` in particular may be a shell function that sets its home and credentials, so never put an external program in front of it either (`timeout`, `env`, `nohup`, `xargs`, `bash -c`): those exec the PATH binary and skip the function, and the call fails "Not signed in". Auth failures surface on the first call — report them; never swap in a different provider.
 
@@ -58,11 +64,11 @@ The consultant runs in the same working directory, loads its own full user confi
 
 A mid-session Shift+Tab switch (other than into plan mode) is invisible to all of these, which is why the roster states the mode and where it came from.
 
-**Effort** — `--effort`, else `$CLAUDE_EFFORT`, else `high`. Clamp to the provider and note any clamp:
+**Effort** — `--effort`, else the resolver's `effort` (from the user's config), else `$CLAUDE_EFFORT`, else `high`. Clamp to the provider and note any clamp:
 
-- **codex** — the model's `supported_reasoning_levels`.
+- **codex** — the resolver's `efforts` (the model's `supported_reasoning_levels`).
 - **grok** — read `models_cache.json` next to the `user` layer path in `grok inspect --json` → `.configSources.layers` (it follows wrappers that set `GROK_HOME`; default `~/.grok`). When `.models[<model>].info.supports_reasoning_effort` is false the flag is silently ignored: drop it and put "effort: n/a" in the roster; otherwise clamp to `.info.reasoning_efforts[].value`.
-- **gemini** — the effort suffixes `agy models` lists for that model (`gemini-4-neon`: `low…xhigh`). Pass the bare slug plus `--effort`; a suffixed slug together with `--effort` is rejected as a conflict, and so is a level the model lacks. A slug listed with no effort suffix (`gemini-pro-orchestrator`) rejects `--effort` altogether: drop the flag and put "effort: n/a" in the roster.
+- **gemini** — the resolver's `efforts`. Pass the bare slug plus `--effort`; a suffixed slug together with `--effort` is rejected as a conflict, and so is a level the model lacks. A model with `efforts: null` (orchestrator slugs) rejects `--effort` altogether: drop the flag and put "effort: n/a" in the roster.
 
 | Mode | codex flags | grok flags | gemini flags | claude |
 |---|---|---|---|---|
@@ -109,8 +115,8 @@ The consultant has seen none of this conversation. Write `$SP/brief.md` with the
 ## Step 4 — Run
 
 Announce the roster in one line before running:
-`Consulting codex gpt-6-astra @xhigh · access: auto (~/.claude/settings.json) → approve-for-me + network · reads go to OpenAI`
-`Consulting gemini gemini-4-neon @high · access: plan (system reminder) → plan mode, no shell, not sandboxed · reads go to Google`
+`Consulting codex <model> @xhigh · access: auto (~/.claude/settings.json) → approve-for-me + network · reads go to OpenAI`
+`Consulting gemini <model> @high · access: plan (system reminder) → plan mode, no shell, not sandboxed · reads go to Google`
 
 `$SP`, `$REPO`, `$MODEL`, `$EFFORT`, and `$ACCESS` below stand for concrete values — shell state doesn't survive between Bash calls, so write them into every command.
 
@@ -150,7 +156,7 @@ grok --prompt-file "$SP/brief.md" --cwd "$REPO" -m "$MODEL" --reasoning-effort "
 ```text
 claude — Agent tool (subagents run in the background):
   subagent_type: "general-purpose"   (all tools and MCP servers, this session's mode)
-  model: opus | sonnet | haiku | fable
+  model: the resolved alias
   prompt: the brief
 Keep the agent id it returns — follow-ups go there.
 No effort parameter: roster says "effort: session default"; a --effort flag is ignored — say so.
@@ -164,7 +170,7 @@ Data stays with Anthropic. When the model matches this session's, say so: fresh 
 3. **Present** it attributed and intact — including where it disagrees with you:
 
 ```text
-gpt-6-astra (codex) · auto access · session <id>
+<model> (codex) · auto access · session <id>
 <its Answer, faithfully>
 Evidence: <its key file:line citations> · Key assumption: <…> · Confidence: <…>
 Changed: <diff stat | none> · Open questions: <…>
