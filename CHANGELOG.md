@@ -6,6 +6,17 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.3.1 — 2026-12-19
+
+#### Fixed
+
+- The grok smoke test no longer runs under `timeout`. `timeout` execs the
+  `grok` binary on PATH, which skips a `grok` shell function that injects the
+  API key or `GROK_HOME`, so the seat failed "Not signed in" on every council
+  while direct calls worked. A same-shell watchdog replaces it.
+- The grok auth-routing note now names the wrappers that cause this
+  (`timeout`, `env`, `nohup`, `xargs`, `bash -c`) and says not to `grok login`.
+
 ### 0.3.0 — 2026-12-19
 
 #### Added
@@ -82,6 +93,14 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.2.1 — 2026-12-19
+
+#### Fixed
+
+- Warn against putting an external program (`timeout`, `env`, `nohup`,
+  `xargs`, `bash -c`) in front of `grok`: it skips a credential-setting shell
+  function and the call fails "Not signed in".
 
 ### 0.2.0 — 2026-12-19
 

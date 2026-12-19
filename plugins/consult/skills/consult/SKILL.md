@@ -41,7 +41,7 @@ Turn spoken names into slugs (`gpt-6 astra` → `gpt-6-astra`) and **check the s
 
 An unknown slug gets the catalog shown and a question; a CLI rejecting a model gets reported. Neither is a cue to drop `-m` and quietly run the default model instead.
 
-`command -v codex` / `command -v grok` / `command -v agy` must succeed. Invoke them by name, never by a resolved binary path — `grok` in particular may be a shell function that sets its home and credentials. Auth failures surface on the first call — report them; never swap in a different provider.
+`command -v codex` / `command -v grok` / `command -v agy` must succeed. Invoke them by name, never by a resolved binary path — `grok` in particular may be a shell function that sets its home and credentials, so never put an external program in front of it either (`timeout`, `env`, `nohup`, `xargs`, `bash -c`): those exec the PATH binary and skip the function, and the call fails "Not signed in". Auth failures surface on the first call — report them; never swap in a different provider.
 
 ## Step 2 — Resolve the session's access
 
