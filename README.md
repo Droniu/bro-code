@@ -75,7 +75,7 @@ claims the same name, and the fully-qualified forms (`/council:council`,
 ### council — second opinions with teeth
 
 Fans your architecture question or diff out to every model CLI you have
-installed (Codex, Grok) plus a separately-spawned Claude seat — then makes
+installed (Codex, Grok, Gemini) plus a separately-spawned Claude seat — then makes
 them fight, and makes the fight fair:
 
 ```mermaid
@@ -83,9 +83,11 @@ flowchart TD
     Q["your question or diff"] --> CH["chair (Claude Code) — holds no position"]
     CH --> A["codex seat"]
     CH --> B["grok seat"]
+    CH --> G["gemini seat"]
     CH --> C["claude seat (separate agent)"]
     A --> P["positions + key assumptions"]
     B --> P
+    G --> P
     C --> P
     P --> R["anonymized rebuttal — Model A vs Model B"]
     R --> S["synthesis — consensus / contested / position changes"]
@@ -116,9 +118,10 @@ What the side-by-side "ask three models" tools don't do, this does:
 /council review --deep
 ```
 
-Requires nothing; benefits from [Codex CLI](https://github.com/openai/codex)
-and/or [Grok CLI](https://docs.x.ai), installed and authenticated on your own
-accounts. Every council seat has full read access to your repository and
+Requires nothing; benefits from [Codex CLI](https://github.com/openai/codex),
+[Grok CLI](https://docs.x.ai), and/or the
+[Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`, for
+the Gemini seat), installed and authenticated on your own accounts. Every council seat has full read access to your repository and
 sends what it reads to its provider — read the skill's data-exposure section
 before pointing it at anything sensitive.
 
@@ -130,10 +133,12 @@ When you want one specific model's take instead of a whole council:
 /plugin install consult@bro-code
 /consult gpt-6 astra (codex) on this issue
 /consult grok on why the build broke — let it try fixing it
+/consult neon on whether this migration is safe to run twice
 /consult sonnet on whether SSE or websockets fits here
 ```
 
-The consultant — Codex, Grok, or a Claude subagent — gets a self-contained
+The consultant — Codex, Grok, Gemini, or a Claude subagent — gets a
+self-contained
 brief (it never saw your conversation) and the **same access as your
 session**: same repo, its own full config and MCP servers, network, and your
 current permission mode mapped onto its CLI. Plan mode stays read-only, auto
@@ -145,7 +150,7 @@ Unlike council's read-only seats, a consultant in a write-capable mode *can*
 change files; its brief says not to unless you asked ("let it try fixing
 it"), and anything it changes in the working tree is reported back.
 Follow-ups resume the same consultant session. Same data-exposure rule as
-council: Codex and Grok send what they read to their providers.
+council: Codex, Grok, and Gemini send what they read to their providers.
 
 ### ship
 
