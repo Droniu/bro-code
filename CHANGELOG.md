@@ -83,6 +83,16 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## coderabbit-triage
 
+### 0.2.0 — 2026-12-19
+
+#### Changed
+
+- Dropped `disable-model-invocation: true`. The skill is now model-invocable,
+  so natural-language asks ("do coderabbit", "address coderabbit") and
+  workflows can trigger it without a typed `/coderabbit-triage`. The default
+  mode stays triage-only and stops at the verdict table; nothing is edited or
+  pushed without `--autofix` or an explicit go-ahead.
+
 ### 0.1.0 — 2026-07-19
 
 #### Added

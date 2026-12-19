@@ -1,7 +1,6 @@
 ---
 name: coderabbit-triage
 description: Triage and fix CodeRabbit review comments on the current PR. By default it only prints a verdict table and awaits instructions; pass "--autofix" to apply the verdicts end-to-end. Use when the user says "do coderabbit", "address coderabbit", "fix coderabbit comments", "/coderabbit", or otherwise asks to work through CodeRabbit feedback on a pull request.
-disable-model-invocation: true
 ---
 
 # CodeRabbit triage workflow
