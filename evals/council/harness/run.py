@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -37,6 +38,8 @@ from common import (RUNS_DIR, SCHEMA_FILE, SEATS, extract_seat, fixture_dir,  # 
                     leak_markers, load_cases, load_report, repo_name, scan_for_leaks,
                     seat_file, select_cases)
 from prepare import is_current  # noqa: E402
+
+TOKEN_VAR = "BRO_EVALS_RUN_TOKEN"
 
 NOTE = """\
 
@@ -96,23 +99,33 @@ def run_chair(cmd: list[str], cwd: Path, timeout_s: float, stdout_path: Path,
     chair runs, because a seat can leave the chair's process group and is
     reparented once the chair exits (macOS has no session-wide kill)."""
     tracked: dict[int, str] = {}
+    # Every descendant inherits this token, so a seat reparented before any
+    # poll saw it is still found by its environment.
+    token = uuid.uuid4().hex
+    env = {**os.environ, TOKEN_VAR: token}
     with open(stdout_path, "w") as out, open(stderr_path, "w") as err:
-        proc = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=err,
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=err, env=env,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
         deadline = time.time() + timeout_s
         timed_out = False
         code = None
-        while True:
-            tracked.update(_descendants(proc.pid))
-            try:
-                code = proc.wait(timeout=max(0.0, min(poll_s, deadline - time.time())))
-                break
-            except subprocess.TimeoutExpired:
-                if time.time() >= deadline:
-                    timed_out = True
-                    tracked.update(_descendants(proc.pid))
+        grace = 2.0
+        try:
+            while True:
+                tracked.update(_descendants(proc.pid))
+                try:
+                    code = proc.wait(timeout=max(0.0, min(poll_s, deadline - time.time())))
                     break
-        _kill_tracked(proc, tracked, grace=15 if timed_out else 2)
+                except subprocess.TimeoutExpired:
+                    if time.time() >= deadline:
+                        timed_out = True
+                        grace = 15.0
+                        tracked.update(_descendants(proc.pid))
+                        break
+        finally:
+            # Also on Ctrl-C or SIGTERM: the chair is in its own session, so the
+            # terminal's signal never reaches it or the seats.
+            _kill_tracked(proc, tracked, token, grace=grace)
     return (None if timed_out else code), timed_out
 
 
@@ -142,11 +155,40 @@ def _descendants(root: int) -> dict[int, str]:
     return found
 
 
-def _kill_tracked(proc: subprocess.Popen, tracked: dict[int, str], grace: float) -> None:
+def _token_pids(token: str) -> list[int]:
+    """Processes whose environment carries this run's token. On macOS, ps cannot
+    read the environment of Apple platform binaries (/bin/sleep and the like);
+    seat CLIs are third-party binaries or node, which it can read."""
+    needle = f"{TOKEN_VAR}={token}"
+    me = os.getpid()
+    pids = []
+    proc_root = Path("/proc")
+    if proc_root.is_dir():
+        for entry in proc_root.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                if needle.encode() in (entry / "environ").read_bytes():
+                    pids.append(int(entry.name))
+            except OSError:
+                continue
+    else:
+        out = subprocess.run(["ps", "-A", "-E", "-ww", "-o", "pid=,command="],
+                             capture_output=True, text=True, errors="replace", check=False)
+        for line in out.stdout.splitlines():
+            parts = line.split(None, 1)
+            if len(parts) == 2 and parts[0].isdigit() and needle in parts[1]:
+                pids.append(int(parts[0]))
+    return [pid for pid in pids if pid != me]
+
+
+def _kill_tracked(proc: subprocess.Popen, tracked: dict[int, str], token: str,
+                  grace: float) -> None:
     def alive() -> list[int]:
         table = _process_table()
-        return [pid for pid, started in tracked.items()
+        tree = [pid for pid, started in tracked.items()
                 if pid in table and table[pid][1] == started]
+        return sorted(set(tree) | set(_token_pids(token)))
 
     def signal_all(sig: int) -> None:
         try:
@@ -261,17 +303,24 @@ def run_one(case: dict, n: int, args) -> str:
             meta["problems"].append("timed out")
         meta["complete"] = not meta["problems"]
 
-        if final.exists():
-            shutil.rmtree(final)
-        final.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(out, final, symlinks=True)
-        write_json_atomic(final / "meta.json", meta)  # last: it marks the run complete
+        dest = final
+        if not meta["complete"] and read_meta(final / "meta.json").get("complete"):
+            # A failed --rerun must not destroy the complete run it was replacing.
+            dest = final.with_name(final.name + ".failed")
+            meta["kept_previous_complete_run"] = str(final)
+        if dest.exists():
+            shutil.rmtree(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(out, dest, symlinks=True)
+        write_json_atomic(dest / "meta.json", meta)  # last: it marks the run complete
     finally:
         if not args.keep_workdir:
             shutil.rmtree(work, ignore_errors=True)
         shutil.rmtree(out, ignore_errors=True)
 
     status = "complete" if meta["complete"] else "incomplete: " + "; ".join(meta["problems"])
+    if meta.get("kept_previous_complete_run"):
+        status += " (previous complete run kept; this attempt saved as run-N.failed)"
     if meta["leak_hits"]:
         status += f" | LEAK SUSPECTED: {', '.join(meta['leak_hits'])}"
     return f"{status} ({meta['wall_seconds'] / 60:.1f} min)"

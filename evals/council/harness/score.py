@@ -37,8 +37,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (RESULTS_DIR, RUNS_DIR, SEATS, extract_seat, git, load_cases,  # noqa: E402
-                    load_report, norm_path, repo_cache, seat_file, select_cases)
+from common import (RESULTS_DIR, RUNS_DIR, SEATS, extract_seat, fixture_dir, git,  # noqa: E402
+                    load_cases, load_report, norm_path, repo_cache, seat_file, select_cases)
 
 WINDOW = 5
 STAGES = [f"seat:{s}" for s in SEATS] + ["union", "post_refutation", "final"]
@@ -49,7 +49,7 @@ Classifier = Callable[[dict, dict], dict]
 
 # --- stage extraction ------------------------------------------------------------
 
-def load_run(run_dir: Path) -> dict | None:
+def load_run(run_dir: Path, case: dict | None = None) -> dict | None:
     """Return {stage: findings or None (stage unavailable)} plus run metadata,
     or None when the report does not validate."""
     report, _ = load_report(run_dir / "report.json")
@@ -80,7 +80,8 @@ def load_run(run_dir: Path) -> dict | None:
     stages["final"] = [f for f in union if f.get("chair_verdict") == "keep"]
     for findings in stages.values():
         for f in findings or []:
-            f["file"] = norm_path(str(f.get("file", "")), roots)
+            f["file"] = norm_path(str(f.get("file", "")), roots,
+                                  exists_in=fixture_dir(case) if case else None)
     return {"stages": stages, "seat_status": seat_status, "union": union, "meta": meta}
 
 
@@ -258,11 +259,38 @@ def snippet(case: dict, f: dict, radius: int = 25) -> str:
     text = _cached_git(("file", case["id"], f.get("file")),
                        ["show", f"{case['head']}:{f.get('file')}"], repo_cache(case), 10 ** 7)
     if text.startswith("(unavailable"):
+        repo = repo_cache(case)
+        commit_ok = repo.exists() and subprocess.run(
+            ["git", "cat-file", "-e", f"{case['head']}^{{commit}}"],
+            cwd=repo, capture_output=True, check=False).returncode == 0
+        if not commit_ok:
+            raise MissingClone(case)
         return "(the cited file does not exist after the change)"
     lines = text.splitlines()
     line = f.get("line") if isinstance(f.get("line"), int) else 1
     lo, hi = max(1, line - radius), min(len(lines), line + radius)
     return "\n".join(f"{n:5d}  {lines[n - 1]}" for n in range(lo, hi + 1))
+
+
+class MissingClone(RuntimeError):
+    def __init__(self, case: dict):
+        super().__init__(f"{case['id']}: the clone at {repo_cache(case)} lacks the case's "
+                         "commits; run prepare.py before judging")
+
+
+def check_clones(cases: list[dict]) -> list[str]:
+    """Judging feeds the change, the fix, and the cited code from the upstream
+    clone; without it every prompt would carry a false 'file does not exist'."""
+    missing = []
+    for case in cases:
+        for key in ("base", "head", "fix"):
+            sha = case.get(key)
+            if sha and (not repo_cache(case).exists() or subprocess.run(
+                    ["git", "cat-file", "-e", f"{sha}^{{commit}}"], cwd=repo_cache(case),
+                    capture_output=True, check=False).returncode != 0):
+                missing.append(case["id"])
+                break
+    return missing
 
 
 # --- metrics ---------------------------------------------------------------------
@@ -274,6 +302,8 @@ def iter_runs(cases: list[dict], runs_root: Path, include_leaky: bool, skipped: 
         if case is None:
             continue
         for run_dir in sorted(case_dir.glob("run-*")):
+            if not run_dir.name.removeprefix("run-").isdigit():
+                continue  # e.g. run-1.failed: a failed --rerun attempt
             try:
                 meta = json.loads((run_dir / "meta.json").read_text())
             except (OSError, ValueError):
@@ -284,7 +314,7 @@ def iter_runs(cases: list[dict], runs_root: Path, include_leaky: bool, skipped: 
             if meta.get("leak_hits") and not include_leaky:
                 skipped["leaky"] += 1
                 continue
-            run = load_run(run_dir)
+            run = load_run(run_dir, case)
             if run is None:
                 skipped["invalid_report"] += 1
                 continue
@@ -469,6 +499,13 @@ def main() -> int:
     args = ap.parse_args()
 
     cases = select_cases(load_cases(), args.case)
+    if not args.no_judge:
+        scored = {p.name for p in args.runs_dir.glob("*") if p.is_dir()}
+        missing = check_clones([c for c in cases if c["id"] in scored])
+        if missing:
+            print(f"upstream clones missing for {missing}; run prepare.py first",
+                  file=sys.stderr)
+            return 1
     classify: Classifier = window_classifier if args.no_judge else \
         JudgeClassifier(args.judge_model, RESULTS_DIR / "judge-cache.json")
     summary = score(cases, args.runs_dir, classify, include_leaky=args.include_leaky,

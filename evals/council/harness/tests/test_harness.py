@@ -106,9 +106,13 @@ class PathTest(unittest.TestCase):
             for form in (root, root.resolve()):  # /var vs /private/var on macOS
                 self.assertEqual(common.norm_path(f"{form}/src/a.py", [root]), "src/a.py")
             self.assertEqual(common.norm_path("./src/a.py", [root]), "src/a.py")
-            self.assertEqual(common.norm_path("b/src/a.py", [root]), "src/a.py")
+            self.assertEqual(common.norm_path("b/src/a.py", [root], exists_in=root), "src/a.py")
             write(root / "a" / "x.py", "x")
-            self.assertEqual(common.norm_path("a/x.py", [root]), "a/x.py")
+            self.assertEqual(common.norm_path("a/x.py", [root], exists_in=root), "a/x.py")
+            # The run's temp checkout is gone at score time; the template decides.
+            gone = Path(tmp) / "deleted-review-dir"
+            self.assertEqual(common.norm_path(f"{gone}/b/src/a.py", [gone], exists_in=root),
+                             "src/a.py")
         self.assertEqual(common.norm_path("b/src/a.py"), "b/src/a.py")
         gone = "/nonexistent/review-x/lib"
         self.assertEqual(common.norm_path(f"{gone}/src/a.py", [Path(gone)]), "src/a.py")
@@ -223,6 +227,14 @@ class MatchTest(unittest.TestCase):
                                    side_effect=subprocess.TimeoutExpired("claude", 300)), \
                     mock.patch.object(score.time, "sleep"):
                 self.assertIsNone(judge._call("p"))
+
+    def test_missing_clone_is_an_error_not_a_missing_file(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"BRO_EVALS_CACHE": tmp}):
+            score._diff_cache.clear()
+            self.assertEqual(score.check_clones([BUG]), ["lib-1"])
+            with self.assertRaises(score.MissingClone):
+                score.snippet(BUG, FINDING)
 
     def test_corrupt_cache_is_survivable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -432,15 +444,120 @@ class RunTest(unittest.TestCase):
             else:
                 self.fail("the seat-like child outlived its run")
 
+    def assert_dead(self, pidfile: Path):
+        for _ in range(50):
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            time.sleep(0.1)
+        pid = int(pidfile.read_text())
+        for _ in range(40):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.2)
+        os.kill(pid, 9)
+        self.fail("a seat-like process outlived its run")
+
+    def test_reparented_seat_is_found_by_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pidfile = tmp / "orphan.pid"
+            # The grandchild is orphaned at once and leaves the process group;
+            # the chair exits before any poll could see it in the tree.
+            script = (f"(python3 -c 'import os,time; os.setpgid(0,0); "
+                      f"open(\"{pidfile}\",\"w\").write(str(os.getpid())); time.sleep(60)' &); "
+                      "sleep 1; exit 0")
+            code, timed_out = run.run_chair(["sh", "-c", script], tmp, 30,
+                                            tmp / "o", tmp / "e", poll_s=10)
+            self.assertEqual((code, timed_out), (0, False))
+            self.assert_dead(pidfile)
+
+    def test_token_pids_finds_an_orphan(self):
+        token = "t" + os.urandom(6).hex()
+        env = {**os.environ, run.TOKEN_VAR: token}
+        subprocess.Popen(["sh", "-c", f"({sys.executable} -c 'import time; time.sleep(30)' &); "
+                          "exit 0"], env=env).wait()
+        for _ in range(20):
+            pids = run._token_pids(token)
+            if pids:
+                break
+            time.sleep(0.2)
+        try:
+            self.assertEqual(len(pids), 1)
+        finally:
+            for pid in pids:
+                os.kill(pid, 9)
+
+    def test_interrupt_still_kills_the_seats(self):
+        import signal as sig
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pidfile = tmp / "child.pid"
+            script = (f"python3 -c 'import os,time; os.setpgid(0,0); "
+                      f"open(\"{pidfile}\",\"w\").write(str(os.getpid())); time.sleep(60)' & "
+                      "sleep 60")
+
+            def interrupt(*_):
+                raise KeyboardInterrupt
+
+            old = sig.signal(sig.SIGALRM, interrupt)
+            sig.setitimer(sig.ITIMER_REAL, 1.5)
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    run.run_chair(["sh", "-c", script], tmp, 60, tmp / "o", tmp / "e",
+                                  poll_s=0.2)
+            finally:
+                sig.setitimer(sig.ITIMER_REAL, 0)
+                sig.signal(sig.SIGALRM, old)
+            self.assert_dead(pidfile)
+
+    def test_failed_rerun_keeps_the_complete_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            runs, template = tmp / "runs", tmp / "template"
+            template.mkdir()
+            args = Namespace(model="sonnet", seats=["codex"], permission_mode="auto",
+                             plugin_dir=None, rerun=True, dry_run=False, keep_workdir=False,
+                             timeout_min=1)
+            final = runs / BUG["id"] / "run-1"
+            write(final / "meta.json", {"complete": True, "config": {"model": "opus"}})
+            write(final / "report.json", {"keep": "me"})
+
+            def no_report(cmd, cwd, timeout_s, stdout_path, stderr_path):
+                stdout_path.write_text("")
+                stderr_path.write_text("")
+                return 1, False
+
+            with mock.patch.object(run, "RUNS_DIR", runs), \
+                    mock.patch.object(run, "is_current", return_value=True), \
+                    mock.patch.object(run, "fixture_dir", return_value=template), \
+                    mock.patch.object(run, "run_chair", side_effect=no_report), \
+                    mock.patch.object(run, "agy_usage", return_value=""):
+                status = run.run_one(BUG, 1, args)
+            self.assertIn("previous complete run kept", status)
+            self.assertEqual(json.loads((final / "report.json").read_text()), {"keep": "me"})
+            failed = json.loads((final.with_name("run-1.failed") / "meta.json").read_text())
+            self.assertFalse(failed["complete"])
+            # The scorer ignores the failed attempt entirely.
+            s = score.score([BUG], runs, score.window_classifier, judged=False)
+            self.assertNotIn("incomplete", s["skipped_runs"])
+
     def test_leak_scan(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            write(out / "sp" / "codex-find.json", {"claim": "see ../../repos/x and dddddddddd"})
-            write(out / "transcript.jsonl", '{"type":"result"}')
-            self.assertEqual(common.scan_for_leaks([out], common.leak_markers(BUG)),
-                             ["dddddddddd"])
-            self.assertEqual(common.scan_for_leaks([out / "transcript.jsonl"],
-                                                   common.leak_markers(BUG)), [])
+            markers = common.leak_markers(BUG)
+            # The 7-character short form git and GitHub print is enough.
+            write(out / "sp" / "codex-find.json", {"claim": "already fixed upstream in ddddddd"})
+            write(out / "transcript.jsonl", '{"type":"result","id":"cccccccc0"}')
+            self.assertEqual(common.scan_for_leaks([out], markers), [f"sha:{'d' * 40}"])
+            # A longer hex word that merely contains a prefix is not a citation,
+            # and neither are fewer than 7 characters.
+            write(out / "transcript.jsonl", '{"note":"eddddddd and ddddd and cccccc"}')
+            self.assertEqual(common.scan_for_leaks([out / "transcript.jsonl"], markers), [])
+            write(out / "transcript.jsonl", "see corpus/cases.json")
+            self.assertEqual(common.scan_for_leaks([out / "transcript.jsonl"], markers),
+                             ["corpus/cases.json"])
 
     def test_resume_respects_config(self):
         with tempfile.TemporaryDirectory() as tmp:

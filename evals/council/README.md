@@ -78,7 +78,7 @@ Useful `run.py` flags:
 - `--model` sets the chair model. Default `opus`.
 - `--seats` sets the roster passed to `--only`. Default all four. It is explicit, so a local "drop grok by default" rule doesn't silently shrink the roster.
 - `--permission-mode` defaults to `auto`. `bypassPermissions` lets the chair and the unsandboxed Claude seat run any command as you while reading third-party code; the temp checkout does not contain that.
-- `--timeout-min` defaults to 90. On timeout, the chair and every process it started (seat CLIs included) are killed before the next run.
+- `--timeout-min` defaults to 90. On timeout, the chair and every process it started (seat CLIs included) are killed before the next run. The same happens on Ctrl-C. Processes are found through the process tree and through an environment token. On macOS, `ps` cannot read the environment of Apple's own binaries, so one of those that detaches from the tree between two polls can survive. Seat CLIs are not Apple binaries.
 - A complete run made with a different chair model, seat list, permission mode, or plugin dir is not overwritten: `--rerun` replaces it.
 - `--keep-workdir` keeps each run's temp checkout for debugging.
 

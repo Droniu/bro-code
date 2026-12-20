@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -204,10 +205,14 @@ def _clean(findings) -> list[dict]:
     return out
 
 
-def norm_path(path: str, roots: list[Path] | None = None) -> str:
+def norm_path(path: str, roots: list[Path] | None = None,
+              exists_in: Path | None = None) -> str:
     """Repository-relative form of a cited path. `roots` are the directories the
     run's repository lived at; each is tried as given and resolved, so a symlinked
-    temp dir (on macOS, /tmp and /var are symlinks) still strips."""
+    temp dir (on macOS, /tmp and /var are symlinks) still strips. `exists_in` is
+    a checkout of the reviewed tree that still exists at score time (the fixture
+    template; the run's own temp checkout is gone by then), used to decide
+    whether a diff-style a/ or b/ prefix is real."""
     p = path.strip()
     prefixes = set()
     for root in roots or []:
@@ -219,7 +224,7 @@ def norm_path(path: str, roots: list[Path] | None = None) -> str:
             break
     p = p.removeprefix("./")
     # Diff-style a/ b/ prefixes, stripped only when that is the path that exists.
-    base = Path(roots[0]) if roots else None
+    base = exists_in
     if base is not None and p[:2] in ("a/", "b/") and \
             not (base / p).exists() and (base / p[2:]).exists():
         p = p[2:]
@@ -229,18 +234,25 @@ def norm_path(path: str, roots: list[Path] | None = None) -> str:
 # --- leakage -------------------------------------------------------------------
 
 def leak_markers(case: dict) -> list[str]:
-    """Strings whose appearance in a run's transcript or seat outputs means a
-    model touched the answer key or the upstream history."""
+    """What, appearing in a run's transcript or seat outputs, means a model
+    touched the answer key or the upstream history. Plain strings, plus
+    `sha:<full sha>` entries that match any abbreviation of 7+ characters
+    (git's and GitHub's short form) on hex word boundaries."""
     markers = [str(cache_dir()), "bro-code-evals", str(repo_cache(case)),
                "corpus/cases.json", str(EVAL_DIR)]
     for key in ("fix", "head", "base"):
         sha = case.get(key)
         if sha:
-            markers.append(sha[:10])
+            markers.append(f"sha:{sha.lower()}")
     return markers
 
 
+_HEX_WORD = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{7,40}(?![0-9a-fA-F])")
+
+
 def scan_for_leaks(paths: list[Path], markers: list[str]) -> list[str]:
+    shas = {m[4:]: m for m in markers if m.startswith("sha:")}
+    plain = [m for m in markers if m and not m.startswith("sha:")]
     hits = set()
     for path in paths:
         files = [path] if path.is_file() else [p for p in path.rglob("*") if p.is_file()]
@@ -249,5 +261,8 @@ def scan_for_leaks(paths: list[Path], markers: list[str]) -> list[str]:
                 text = f.read_text(errors="replace")
             except OSError:
                 continue
-            hits.update(m for m in markers if m and m in text)
+            hits.update(m for m in plain if m in text)
+            for word in _HEX_WORD.findall(text):
+                word = word.lower()
+                hits.update(marker for full, marker in shas.items() if full.startswith(word))
     return sorted(hits)
