@@ -531,6 +531,16 @@ class RunTest(unittest.TestCase):
         write(d / "council" / ".claude-plugin" / "plugin.json", {"name": "council", "version": "1.2.3"})
         self.assertEqual(run.council_version([str(d / "other"), str(d / "council")]), "1.2.3")
 
+    def test_chair_waits_on_slow_seats(self):
+        # claude -p would otherwise stop background seats 10 minutes after its
+        # last turn; the harness's own timeout is the only cap.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            code, _ = run.run_chair(["sh", "-c", "printf %s \"$CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS\""],
+                                    tmp, 30, tmp / "o", tmp / "e", poll_s=0.1)
+            self.assertEqual(code, 0)
+            self.assertEqual((tmp / "o").read_text(), "0")
+
     def test_token_pids_finds_an_orphan(self):
         token = "t" + os.urandom(6).hex()
         env = {**os.environ, run.TOKEN_VAR: token}

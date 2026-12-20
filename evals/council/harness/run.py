@@ -187,7 +187,10 @@ def run_chair(cmd: list[str], cwd: Path, timeout_s: float, stdout_path: Path,
     # Every descendant inherits this token, so a seat reparented before any
     # poll saw it is still found by its environment.
     token = uuid.uuid4().hex
-    env = {**os.environ, TOKEN_VAR: token}
+    # Headless claude -p stops background tasks 10 minutes after the chair's last
+    # turn, which killed slow seats (a Gemini fan-out) before the chair could
+    # synthesize. --timeout-min bounds the whole run instead.
+    env = {**os.environ, TOKEN_VAR: token, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
     with open(stdout_path, "w") as out, open(stderr_path, "w") as err:
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=out, stderr=err, env=env,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
