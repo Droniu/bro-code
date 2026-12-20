@@ -20,9 +20,41 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   the place of rebuttal. The synthesis leads with the requirements, does not
   rank ideas by how many seats raised them, and marks market and pricing
   claims unverified until the chair checks them.
-- Brainstorm seats get no repository access by default. They work in a
-  scratch directory holding only the material the chair wrote into the
-  brief. `--repo` lets them read the repository as well.
+- Brainstorm seats are not pointed at the repository by default. They start
+  in a scratch directory holding only the material the chair wrote into the
+  brief; `--repo` points them at the repository instead. This narrows what
+  they read but is not a read barrier, because read-only sandboxes block
+  writes, not reads, and the skill says so.
+- Brainstorm details, shaped by running the mode on itself:
+  - Intake tells a decision from an exploration ("I want ideas"), which gets
+    ranked composable ideas instead of a forced pick, and flags cheap,
+    reversible decisions where trying beats convening.
+  - The brief carries a Known-facts section of quoted, sourced facts, so
+    seats do not list things the chair already knows as unknowns. Brain
+    and auto-memory notes never go into it.
+  - The worked example comes from a field far from the question, so it
+    teaches going one level up without handing every seat the answer. Seats
+    give 2 to 5 options, unpadded, and every schema field is defined.
+  - Round 2 is a premortem over a pooled, unattributed packet that leaves
+    out each seat's pick, in place of a strongest/drop vote.
+  - The synthesis is capped at one screen and gains PREMORTEM and LATE
+    lines. Afterwards the chair asks the user the one or two unknowns most
+    likely to flip MY CALL and rewrites it locally, with no new sessions.
+  - Agreement among seats counts for checkable claims once the chair
+    verifies them, and not for judgment calls.
+- Architect mode has a `premise` field: one sentence on what must be true
+  for the question to matter now, empty when it plainly does. When seats
+  question the premise, the chair offers a brainstorm rerun.
+- A brief too large to inline into the Claude seat's Workflow script goes by
+  file, with an empty-brief guard.
+
+#### Fixed
+
+- Smoke tests run in the scratch directory rather than `$REPO`, so the
+  council starts outside a git repository. The Grok salvage resumes in the
+  seat's own working directory, not always in `$REPO`.
+- The Gemini quota meter is recorded before the first seat runs, so the
+  cost line can report the run's draw.
 
 #### Changed
 
@@ -31,7 +63,7 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   generic seat launcher, cost and failure handling. `modes/architect.md`,
   `modes/brainstorm.md` and `modes/review.md` hold each mode's brief,
   schemas, rounds and synthesis, and are read only when that mode runs.
-  SKILL.md goes from 557 lines to about 400.
+  SKILL.md goes from 557 lines to about 410.
 - Architect seat outputs are now named per mode (`codex-arch.json`, …).
 
 ### 0.4.0 — 2026-12-20

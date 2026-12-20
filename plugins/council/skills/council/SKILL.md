@@ -46,7 +46,7 @@ Users find this from the command itself, not the README, so the skill does the e
 
 - **Provider CLIs are all optional.** The council runs with whoever is present: [Codex CLI](https://github.com/openai/codex) (`codex`), [Grok CLI](https://docs.x.ai) (`grok`), [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`) for the Gemini seat. Each must be installed and authenticated by you, on your account, at your cost. The Claude seat needs no extra install.
 - **A council of one is a degraded council.** With only the Claude seat available, the chair and the sole seat are the same model family. Say so plainly in the roster — the user is getting one family's opinion, not cross-model disagreement, which is the entire value proposition.
-- **Data exposure:** every seat reads your code and sends what it reads to that provider's API. Read-only sandboxing keeps seats from writing to your repository; it is **not** a privacy control. Do not convene the council on codebases you may not share with those vendors.
+- **Data exposure:** every seat reads your code and sends what it reads to that provider's API. Brainstorm without `--repo` points seats at the brief's material instead, which narrows what they read but does not stop a seat that goes looking. Read-only sandboxing keeps seats from writing to your repository; it is **not** a privacy control. Do not convene the council on codebases you may not share with those vendors.
 - **Cost:** every consultation is a real session against each provider's quota. See the sessions table at the bottom. Announce before an expensive fan-out.
 
 ## Models and reasoning effort
@@ -79,11 +79,13 @@ Ceiling asymmetry is real (claude reaches `max`, codex `xhigh`, gemini `xhigh`, 
 Run each block as its **own** Bash call — one long chained command trips the permission splitter and stalls the whole detection step waiting for approval.
 
 ```bash
-SP="<session scratchpad dir>/council"; mkdir -p "$SP"; REPO=$(git rev-parse --show-toplevel); echo "REPO=$REPO"
+SP="<session scratchpad dir>/council"; mkdir -p "$SP"; REPO=$(git rev-parse --show-toplevel 2>/dev/null); echo "REPO=${REPO:-none}"
 command -v codex; command -v grok; command -v agy
 ```
 
-`$SP` and `$REPO` stand for those two concrete paths in every block of this skill. Shell state does not survive between Bash calls, so write them into each command literally — an unset `$REPO` hands a seat an empty path.
+`$SP` and `$REPO` stand for those two concrete paths in every block of this skill. Shell state does not survive between Bash calls, so write them into each command literally — an unset `$REPO` hands a seat an empty path. `$REPO` is empty outside a git repository. Architect, review, and brainstorm with `--repo` need it: outside a repository, say so and stop. Brainstorm without `--repo` does not need it.
+
+The smoke tests below run in `$SP`, not in the repository: they test the CLI, and `$SP` exists in every mode. Codex needs `--skip-git-repo-check` there.
 
 Resolve every seat's model before smoking it. Write the catalogs of the installed CLIs (skip the line for a CLI that is missing), then resolve. `grok models` runs in this shell, by name, for the same shell-function reason as the grok smoke test below:
 
@@ -98,14 +100,14 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --all --catalog grok="$
 Drop a `--catalog` for a CLI you skipped. When the user named a seat's model (a flag or a nickname), resolve that seat on its own instead: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --provider <seat> --catalog … "<what they said>"`. Below, `$CODEX_MODEL`, `$GROK_MODEL`, `$GEMINI_MODEL` and `$CLAUDE_MODEL` stand for the resolved `model` values, written in literally like `$SP`. `$CODEX_MODEL_ARGS` is `-m "$CODEX_MODEL"`, or empty when codex came back with "no codex catalog" (roster: "CLI default (no model catalog)"). `$SMOKE_EFFORT` is the first, cheapest entry of that seat's `efforts`; when `efforts` is `null`, leave the effort flag out of its smoke call.
 
 ```bash
-timeout 90 codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS -c model_reasoning_effort="$SMOKE_EFFORT" \
+timeout 90 codex exec --ephemeral --skip-git-repo-check -s read-only -C "$SP" $CODEX_MODEL_ARGS -c model_reasoning_effort="$SMOKE_EFFORT" \
   -o "$SP/smoke-codex.txt" < /dev/null "Reply with exactly: OK"; echo "codex exit=$?"; cat "$SP/smoke-codex.txt"
 ```
 
 No `timeout` here: it is an external program, so `timeout 90 grok` runs the `grok` binary on PATH and skips a `grok` shell function that injects the API key or `GROK_HOME`. The seat then fails "Not signed in" on every council while direct `grok` calls work. The watchdog below stays in the current shell, so the function still applies; the decision is the parsed `OK`, not the exit code.
 
 ```bash
-grok -p "Reply with exactly: OK" --cwd "$REPO" -m "$GROK_MODEL" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
+grok -p "Reply with exactly: OK" --cwd "$SP" -m "$GROK_MODEL" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
 ( sleep 90; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('stopReason'),'|',(d.get('text') or d.get('message') or '')[:120])"
 ```
@@ -116,7 +118,7 @@ python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('st
 python3 -c "import json;d=json.load(open('$SP/smoke-gemini.json'));print(d.get('status'),'|',(d.get('response') or d.get('error') or '')[:120])"
 ```
 
-Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
+Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. With a Gemini seat on a subscription login, record its quota meter now, before any seat runs: `agy usage > "$SP/agy-usage.before"` (Cost says what to do with it). `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
 
 A seat that does not come back `OK` **is not on the roster**. Name it and its reason in one line and convene without it. Two seats announced honestly beat four announced and two retracted mid-run.
 
@@ -124,7 +126,7 @@ Claude chairs and needs no smoke test. Its seat runs unless `--only` excludes `c
 
 ## Step 2 — Sandboxing (non-negotiable)
 
-In architect and review mode, and in brainstorm with `--repo`, every seat has **full repository read access**. Brainstorm without `--repo` gives seats only `$SP/ctx` (see its mode file). In every mode, no seat may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile that blocks writes to the repository, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
+In architect and review mode, and in brainstorm with `--repo`, every seat has **full repository read access**. Brainstorm without `--repo` starts seats in `$SP/ctx` instead. That is where they are pointed, not a read barrier: the profiles below block writes, not reads (see its mode file). In every mode, no seat may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile that blocks writes to the repository, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
 
 | Provider | Enforcement |
 |---|---|
@@ -258,14 +260,14 @@ So every Grok seat call (fan-out, rebuttal, refutation) follows the same three s
    EOF
    ```
 
-3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog. `<call>` and `<answer>` are the failed call's output and answer names (`grok-find` and `grok-findings` in review mode), so parallel rebuttal or refutation salvages don't overwrite each other, and the salvaged answer lands where the failed parse left an empty file:
+3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog. `<call>` and `<answer>` are the failed call's output and answer names (`grok-find` and `grok-findings` in review mode), so parallel rebuttal or refutation salvages don't overwrite each other, and the salvaged answer lands where the failed parse left an empty file. `$WORKDIR` is the directory the failed call ran in (its `--cwd`), so a brainstorm seat is resumed in `$SP/ctx`, not in the repository:
 
    Tool-free means two flags. `--tools todo_write` is an allowlist holding one tool that cannot read anything, and `--disallowed-tools search_tool,use_tool` removes the MCP meta-tools that an allowlist leaves in place. Without them, a file read or MCP lookup can use up the single turn before any JSON is written. Verified 2026-12-20 on grok 1.0.116: with both flags a one-turn run had no tools to call and answered in one turn, and a salvage made this way returned 4 schema-valid findings. `--tools ""` and `--tools none` leave every tool in place (the CLI warns that `none` "names no tool").
 
    ```bash
    GSID=$(cat "$SP/<call>.sid"); [ -n "$GSID" ] || { echo "no grok session id for <call>"; exit 1; }
    grok -p "Stop exploring. Report what you found, using only what you actually read, as JSON matching the schema." \
-     --resume "$GSID" --cwd "$REPO" $GROK_MODEL_ARGS --sandbox read-only --reasoning-effort low \
+     --resume "$GSID" --cwd "$WORKDIR" $GROK_MODEL_ARGS --sandbox read-only --reasoning-effort low \
      --tools todo_write --disallowed-tools search_tool,use_tool \
      --output-format json --json-schema "$(cat "$SP/<schema>.json")" --max-turns 1 > "$SP/<call>-salvage.json" & p=$!
    ( sleep 900; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok salvage exit=$?"; kill $w 2>/dev/null
@@ -339,6 +341,12 @@ hold), to read only inside $WORKDIR, and to write its answer to
 $SP/claude-<name>.json as well as returning it. Task notifications truncate
 long results, and digging the full object back out of the workflow journal
 costs a round trip you do not need.
+
+A brief too large to inline (a brainstorm cross-pollination pool ran to about
+50 KB) goes by file instead: the prompt tells the seat to Read that file in
+full before anything else, and to return "EMPTY BRIEF" in every string field
+if it is missing or empty. Check the file is non-empty before launching, and
+treat an "EMPTY BRIEF" answer as a re-launch, not as a position.
 
 Fallback when Workflow is unavailable: the Agent tool. It has NO effort
 parameter — flag the seat as "effort: session default (uncontrolled)" in the

@@ -13,6 +13,7 @@ Required contents:
 - The user's question **verbatim**. Do not paraphrase — your framing is a bias vector.
 - Relevant constraints from CLAUDE.md/AGENTS.md and the actual stack
 - *"Explore the repository before answering."* — every seat has full repo read access
+- *"In `premise`, say in one sentence what must be true for this question to matter now, or leave it `\"\"` if it plainly does."* — users ask stage questions in this mode ("GCP or AWS?" with no users yet), and this field catches them without turning the mode into brainstorm
 - *"Respond in a neutral technical register."*
 
 That last line matters: if a provider's global config (`~/.codex/AGENTS.md`, grok custom rules) applies a persona, you would otherwise measure manufactured attitude and score it as genuine disagreement.
@@ -23,16 +24,19 @@ That last line matters: if a provider's global config (`~/.codex/AGENTS.md`, gro
 
 ```json
 {"type":"object","properties":{
+  "premise":{"type":"string"},
   "position":{"type":"string"},
   "reasoning":{"type":"string"},
   "risks":{"type":"array","items":{"type":"string"}},
   "key_assumption":{"type":"string"},
   "confidence":{"type":"string","enum":["high","medium","low"]}
-},"required":["position","reasoning","risks","key_assumption","confidence"],
+},"required":["premise","position","reasoning","risks","key_assumption","confidence"],
 "additionalProperties":false}
 ```
 
 `key_assumption` is the highest-value field. Models rarely disagree on logic; they disagree because they assumed different things about scale, team size, or latency budget. Surfacing the assumption usually dissolves the disagreement or reveals it as the real question.
+
+`premise` is `""` when the question plainly matters now. Most runs should leave it empty; a generic line ("consider your scale") counts as empty.
 
 ## 3. Fan out
 
@@ -72,7 +76,10 @@ CONTESTED — <topic>
   claude  <position>  (assumed: <key_assumption>)
   → resolves to a disagreement about <the actual root question>
 CHANGED POSITION — <who moved, after what argument>
+PREMISE — <only when a seat filled it with something specific: who, and what must be true>
 MY CALL — <your judgment, with the failure case that decides it>
 ```
+
+When two or more seats question the premise, or one does so with evidence from the repository, say so above MY CALL and offer to rerun the question in brainstorm mode, which is built for "is this the right question for now".
 
 You are the validation layer and the chair, not a vote counter and not a competitor. If every member agrees and they are all wrong, say so — with evidence from the code. Majority is not correctness. When seats disagree on a checkable fact, **check it yourself** before synthesizing — the chair's authority comes from having read the source and holding no position it needs to win.

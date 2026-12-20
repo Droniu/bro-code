@@ -1,6 +1,6 @@
 # Mode: review
 
-Loaded by `/council review`. Everything here runs on top of SKILL.md: the resolved roster (Step 1), the sandboxing rules (Step 2), the Grok-seats procedure, and the cost and failure rules. Seats work in `$REPO` with full read access.
+Loaded by `/council review`. Everything here runs on top of SKILL.md: the resolved roster (Step 1), the sandboxing rules (Step 2), the Grok-seats procedure, and the cost and failure rules. Seats work in `$REPO` with full read access, so `$WORKDIR` (used by the Grok salvage) is `$REPO`.
 
 ## 1. Schema
 
