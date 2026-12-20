@@ -168,7 +168,9 @@ grok --prompt-file "$SP/brief.md" --cwd "$REPO" -m "$MODEL" --reasoning-effort "
 claude — Agent tool (subagents run in the background):
   subagent_type: "general-purpose"   (all tools and MCP servers, this session's mode)
   model: the resolved alias
-  effort: $EFFORT (low…max, no clamp needed)
+  effort: $EFFORT clamped to low…max — the Agent tool rejects anything else,
+          and a config effort can be none/minimal/ultra: ultra → max,
+          none/minimal → low; note the clamp in the roster
   prompt: the brief
 Keep the agent id it returns — follow-ups go there and keep its effort.
 Older Claude Code whose Agent tool has no effort parameter: launch without it,

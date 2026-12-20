@@ -355,12 +355,27 @@ with the Bash seats above):
 
   subagent_type: "general-purpose"
   model:  <$CLAUDE_MODEL>        the resolved alias, written in literally
-  effort: xhigh                  the stage's Claude effort from the table
+  effort: xhigh                  the stage's Claude effort from the table,
+                                 clamped to low…max (the Agent tool takes
+                                 nothing else; a config "ultra" becomes max,
+                                 "none"/"minimal" become low — note the clamp)
   prompt: <the literal text of $SP/brief.md>
           + the schema from $SP/arch-schema.json
           + "Change nothing in the repository. Write your answer, a single
-             JSON object matching the schema, to $SP/claude.json, and also
-             return it as your final message."
+             JSON object matching the schema, to $SP/claude-out/claude.json,
+             and also return it as your final message. Do not list or read
+             anything else under $SP: other seats' work is there, and your
+             position must be your own."
+
+The seat has this session's file tools and $SP holds the other seats' raw,
+un-anonymized output, so that last line is the only thing keeping its answer
+independent — the same kind of hold as "change nothing". Never name another
+seat's file to it.
+
+Before launching, clear the stage's output file so an earlier run's answer
+can never pass for this one ($SP survives across councils in a session):
+
+  mkdir -p "$SP/claude-out" && rm -f "$SP/claude-out/claude.json"
 
 Read the brief and paste its text into the prompt. Assert it is non-empty
 before launching: a seat handed an empty brief burns a full run refusing to
@@ -370,15 +385,17 @@ re-launch, not as a position.
 When the agent finishes, validate the file, never the notification (task
 notifications truncate long results):
 
-  python3 "$SP/grok_json.py" "$SP/claude.json" "$SP/arch-schema.json" > "$SP/claude-answer.json"
+  python3 "$SP/grok_json.py" "$SP/claude-out/claude.json" "$SP/arch-schema.json" > "$SP/claude-answer.json"
 
 On failure, SendMessage the same agent id once with the parser's error and ask
 it to rewrite the file; it keeps its context, so this costs one short turn.
 Still failing → report the seat as degraded, like any other seat.
 
 Every Claude seat call — fan-out, rebuttal, refutation — goes this way, with
-that stage's effort and schema and its own output file (claude-rebuttal.json,
-claude-refute-<n>.json). Rebuttal and refutation are fresh agents, like the
+that stage's effort and schema and its own output file under $SP/claude-out
+(claude-rebuttal.json, claude-refute-<n>.json), cleared before launch. A
+rebuttal agent gets the other positions only as the anonymized text in its
+prompt. Rebuttal and refutation are fresh agents, like the
 other seats' fresh sessions, not a SendMessage to the fan-out agent.
 
 If this session's Agent tool has no effort parameter (older Claude Code),
@@ -496,15 +513,18 @@ Write the same change the other seats were pointed at (`git diff main...HEAD` wh
 
 ```text
 Claude's seat — the Agent tool, same rules as architect mode:
-  subagent_type: "general-purpose", model: <$CLAUDE_MODEL>, effort: xhigh
+  mkdir -p "$SP/claude-out" && rm -f "$SP/claude-out/claude-find.json"
+
+  subagent_type: "general-purpose", model: <$CLAUDE_MODEL>, effort: xhigh (clamped)
   prompt: "Review the change in <REPO> (git diff HEAD, or git diff <base>...HEAD
            when the user named a base — the same change the other seats got). Read the
            diff, then the files it touches. Change nothing in the repository.
            Write your findings, a single JSON object matching this schema, to
-           $SP/claude-find.json and also return it as your final message."
+           $SP/claude-out/claude-find.json and also return it as your final
+           message. Do not list or read anything else under $SP."
           + the schema from $SP/find-schema.json
 
-  python3 "$SP/grok_json.py" "$SP/claude-find.json" "$SP/find-schema.json" > "$SP/claude-findings.json"
+  python3 "$SP/grok_json.py" "$SP/claude-out/claude-find.json" "$SP/find-schema.json" > "$SP/claude-findings.json"
 ```
 
 Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model` and `effort` explicit, the resolved alias, never the session model.
