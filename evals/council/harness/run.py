@@ -74,25 +74,68 @@ def build_prompt(seats: list[str], out: Path) -> str:
                                  schema=SCHEMA_FILE.read_text().strip())
 
 
-def council_version(plugin_dirs: list[str] | None) -> str:
-    """The council version claude -p will load: a --plugin-dir checkout's own
-    plugin.json, else the installed plugin's record. Runs of different versions
-    must not be scored as one config, and council releases often."""
+def council_plugin(plugin_dirs: list[str] | None) -> tuple[str, Path | None]:
+    """Version and root of the council plugin claude -p will load: a
+    --plugin-dir checkout first, else the installed plugin's record."""
     for d in plugin_dirs or []:
         try:
             meta = json.loads((Path(d) / ".claude-plugin" / "plugin.json").read_text())
         except (OSError, ValueError):
             continue
         if meta.get("name") == "council":
-            return str(meta.get("version", "unknown"))
+            return str(meta.get("version", "unknown")), Path(d)
     try:
         installed = json.loads((Path.home() / ".claude" / "plugins" / "installed_plugins.json").read_text())
         for key, entries in installed.get("plugins", {}).items():
             if key.split("@")[0] == "council" and entries:
-                return str(entries[0].get("version", "unknown"))
+                root = entries[0].get("installPath")
+                return str(entries[0].get("version", "unknown")), Path(root) if root else None
     except (OSError, ValueError, AttributeError):
         pass
-    return "unknown"
+    return "unknown", None
+
+
+def council_version(plugin_dirs: list[str] | None) -> str:
+    """Runs of different council versions must not be scored as one config,
+    and council releases often."""
+    return council_plugin(plugin_dirs)[0]
+
+
+def seat_models(seats: list[str], plugin_dirs: list[str] | None) -> dict[str, str]:
+    """The model each seat will get, from the plugin's own resolver and the
+    user's saved defaults. Changing a default (say codex from astra to sol)
+    is a different benchmark config, so it goes into config_of. The roster in
+    each report.json still records what the chair actually ran."""
+    _, root = council_plugin(plugin_dirs)
+    resolver = root / "scripts" / "resolve_model.py" if root else None
+    if not resolver or not resolver.is_file():
+        return {seat: "unknown" for seat in seats}
+    cmd = [sys.executable, str(resolver), "--all"]
+    with tempfile.TemporaryDirectory() as tmp:
+        if "gemini" in seats and shutil.which("agy"):
+            catalog = Path(tmp) / "gemini.txt"
+            try:
+                catalog.write_text(subprocess.run(["agy", "models"], capture_output=True, text=True,
+                                                  timeout=120, check=False).stdout)
+                cmd += ["--catalog", f"gemini={catalog}"]
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        # grok's catalog comes from `grok models`, which may be a shell function a
+        # subprocess cannot run; without it the grok entry records the resolver's error.
+        try:
+            out = json.loads(subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                                            check=False).stdout)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            return {seat: "unknown" for seat in seats}
+    found = out.get("seats", out) if isinstance(out, dict) else {}
+    models = {}
+    for seat in seats:
+        entry = found.get(seat) if isinstance(found, dict) else None
+        if isinstance(entry, dict) and entry.get("model"):
+            models[seat] = str(entry["model"])
+        else:
+            models[seat] = "unresolved: " + str((entry or {}).get("error", "no entry"))[:80]
+    return models
 
 
 PAUSE_FILE = RESULTS_DIR / "PAUSE"
@@ -116,6 +159,7 @@ def wait_while_paused(pause_file: Path = PAUSE_FILE, poll_s: float = 60.0) -> No
 def config_of(case: dict, args) -> dict:
     return {"model": args.model, "seats": list(args.seats),
             "council_version": council_version(args.plugin_dir),
+            "seat_models": getattr(args, "seat_models", {}),
             "permission_mode": args.permission_mode,
             "plugin_dirs": [str(Path(p).resolve()) for p in args.plugin_dir or []],
             "base": case["base"], "head": case["head"]}
@@ -394,6 +438,8 @@ def main() -> int:
     unknown = set(args.seats) - set(SEATS)
     if unknown:
         ap.error(f"unknown seats: {sorted(unknown)}")
+    args.seat_models = seat_models(args.seats, args.plugin_dir)
+    print("seat models: " + ", ".join(f"{k} {v}" for k, v in args.seat_models.items()), flush=True)
 
     cases = select_cases(load_cases(), args.case)
     if not cases:

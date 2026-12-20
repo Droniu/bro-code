@@ -489,6 +489,17 @@ class RunTest(unittest.TestCase):
             self.assertEqual((code, timed_out), (0, False))
             self.assert_dead(pidfile)
 
+    def test_seat_models_from_the_plugin_resolver(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        write(d / ".claude-plugin" / "plugin.json", {"name": "council", "version": "1.0.0"})
+        script = d / "scripts" / "resolve_model.py"
+        script.parent.mkdir(parents=True)
+        script.write_text("import json\nprint(json.dumps({'codex': {'model': 'gpt-x-sol'}, "
+                          "'claude': {'error': 'no catalog'}}))\n")
+        self.assertEqual(run.seat_models(["codex", "claude"], [str(d)]),
+                         {"codex": "gpt-x-sol", "claude": "unresolved: no catalog"})
+
     def test_pause_file_holds_until_removed(self):
         import threading
         pause = Path(tempfile.mkdtemp()) / "PAUSE"
