@@ -67,13 +67,22 @@ GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/r
 Write the same change the other seats were pointed at (`git diff main...HEAD` when the user named a base, with no throwaway index needed). An empty `review.diff` is a chair error to fix before launch, not a seat with no findings.
 
 ```text
-Claude's seat — Workflow agent(), same rules as "Launching a seat" in SKILL.md:
-  agent("Review the uncommitted diff in <REPO>. Change nothing in the repository.
-         Findings return only via the structured output.",
-        {model: '<$CLAUDE_MODEL>', effort: 'xhigh', schema: <find-schema>})
+Claude's seat — the Agent tool, same rules as "Launching a seat" in SKILL.md:
+  mkdir -p "$SP/claude-out" && rm -f "$SP/claude-out/claude-find.json"
+
+  subagent_type: "general-purpose", model: <$CLAUDE_MODEL>, effort: xhigh (clamped)
+  prompt: "Review the change in <REPO> (git diff HEAD, or git diff <base>...HEAD
+           when the user named a base — the same change the other seats got). Read the
+           diff, then the files it touches. Change nothing in the repository.
+           Write your findings, a single JSON object matching this schema, to
+           $SP/claude-out/claude-find.json and also return it as your final
+           message. Do not list or read anything else under $SP."
+          + the schema from $SP/find-schema.json
+
+  python3 "$SP/grok_json.py" "$SP/claude-out/claude-find.json" "$SP/find-schema.json" > "$SP/claude-findings.json"
 ```
 
-Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model:` and `effort:` explicit, the resolved alias, never the session model.
+Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model` and `effort` explicit, the resolved alias, never the session model.
 
 ## 3. Normalize and dedupe
 
