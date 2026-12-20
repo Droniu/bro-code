@@ -168,9 +168,11 @@ grok --prompt-file "$SP/brief.md" --cwd "$REPO" -m "$MODEL" --reasoning-effort "
 claude — Agent tool (subagents run in the background):
   subagent_type: "general-purpose"   (all tools and MCP servers, this session's mode)
   model: the resolved alias
+  effort: $EFFORT (low…max, no clamp needed)
   prompt: the brief
-Keep the agent id it returns — follow-ups go there.
-No effort parameter: roster says "effort: session default"; a --effort flag is ignored — say so.
+Keep the agent id it returns — follow-ups go there and keep its effort.
+Older Claude Code whose Agent tool has no effort parameter: launch without it,
+roster says "effort: session default", and a --effort flag is ignored — say so.
 Data stays with Anthropic. When the model matches this session's, say so: fresh context, same family.
 ```
 

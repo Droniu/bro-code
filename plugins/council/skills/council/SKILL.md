@@ -58,7 +58,7 @@ What the resolver cannot know:
 - **Codex**: it reads `~/.codex/models_cache.json`, hidden models excluded. With no cache it returns an error: seat codex without `-m` and say "codex: CLI default (no model catalog)" in the roster. The user's `~/.codex/config.toml` `model` is their direct-use default; the seat passes `-m` and does not read it.
 - **Grok**: confirm the served model post-hoc from `.modelUsage` in the response envelope and report that.
 - **Gemini**: pass the **bare** slug plus `--effort`. A suffixed slug the user copied from `agy models` resolves to its bare slug with `slug_effort` set: use that as the seat's fan-out effort unless `--effort` was given. A suffixed slug combined with `--effort` is rejected as a conflict. A model with `efforts: null` (orchestrator slugs) rejects `--effort` altogether: drop the flag and put "effort: n/a" in the roster, and seat one only when the user names it. The catalog follows the signed-in plan, so a model it lacks is an error, never a substitution. `agy` also serves Claude models, but the resolver never returns one for gemini; a Claude slug the user forces into this seat is a second Claude seat, not another family, so refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
-- **Claude seat**: the resolver returns an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: put it in the roster. **Never let the seat inherit the session model.** Workflow's `agent()` defaults to the main-loop model when `model:` is omitted — pass `model:` explicitly on every seat call, both modes. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
+- **Claude seat**: the resolver returns an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: put it in the roster. **Never let the seat inherit the session model.** The Agent tool runs the main-loop model when `model` is omitted — pass `model` (and `effort`) explicitly on every seat call, both modes, every stage. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
 
 **Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, gemini per model (the resolver's `efforts`), claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster (`agy` rejects it up front and lists the levels the model does take). **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
 
@@ -206,7 +206,7 @@ Codex's `--output-schema` and Gemini's `--json-schema` shape only the final answ
 So every Grok seat call (fan-out, rebuttal, refutation) follows the same three steps:
 
 1. **Run free.** Append the schema to the brief with this instruction: *"Explore the repository first: read the diff and the files it touches before you conclude anything. Your LAST message, and only that one, is the answer: a single JSON object matching this schema, with no prose around it."* Pass no `--json-schema`. Pass a fresh `-s "$GSID"` (a UUID you choose), so the session can be resumed even when the run leaves no envelope, and write it to `$SP/<call>.sid` (`<call>` is the call's output name, such as `grok-find`): shell state does not survive between Bash calls, and salvage reads the id back from that file. Wrap the call in the same-shell watchdog from Step 1, because `--max-turns` caps turns, not time. **Launch every Grok seat block, and every salvage block, with the Bash tool's `run_in_background`**: a foreground Bash call is cut off at 10 minutes, well before these watchdogs fire.
-2. **Parse.** Pull the last JSON object that matches the schema (required keys, types, enums, no extra keys, nested items included) out of the reply. Write the parser once per council:
+2. **Parse.** Pull the last JSON object that matches the schema (required keys, types, enums, no extra keys, nested items included) out of the reply. Write the parser once per council whenever Grok or Claude is seated — the Claude seat's `$SP/claude*.json` files go through it too (a file that is itself a matching object passes as-is):
 
    ```bash
    cat > "$SP/grok_json.py" <<'EOF'
@@ -237,7 +237,10 @@ So every Grok seat call (fan-out, rebuttal, refutation) follows the same three s
        env = json.load(open(env_path))
    except Exception as e:
        sys.exit("no envelope: %s" % e)
-   obj = env.get("structuredOutput") or env.get("structured_output")
+   if isinstance(env, dict) and ok(env, schema):
+       obj = env  # a bare answer file, such as the Claude seat's
+   else:
+       obj = env.get("structuredOutput") or env.get("structured_output")
    if not (isinstance(obj, dict) and ok(obj, schema)):
        obj = None
        text, dec = env.get("result") or env.get("text") or "", json.JSONDecoder()
@@ -347,28 +350,43 @@ python3 "$SP/grok_json.py" "$SP/grok.json" "$SP/arch-schema.json" > "$SP/grok-an
 ```
 
 ```text
-Claude's seat — spawn via the Workflow tool when available: agent() declares both
-model and effort, and its schema option returns a validated object:
+Claude's seat — the Agent tool (subagents run in the background, in parallel
+with the Bash seats above):
 
-  agent(<the literal text of $SP/brief.md>, {model: '<$CLAUDE_MODEL>', effort: 'xhigh', schema: <arch-schema>})
+  subagent_type: "general-purpose"
+  model:  <$CLAUDE_MODEL>        the resolved alias, written in literally
+  effort: xhigh                  the stage's Claude effort from the table
+  prompt: <the literal text of $SP/brief.md>
+          + the schema from $SP/arch-schema.json
+          + "Change nothing in the repository. Write your answer, a single
+             JSON object matching the schema, to $SP/claude.json, and also
+             return it as your final message."
 
-Read the brief and inline its text when you author the script. NEVER pass it
-through workflow args: they can arrive JSON-stringified or empty, and a seat
-handed an empty brief burns a full run refusing to invent a position from
-nothing. Assert the brief is non-empty before launching, and treat a seat that
-reports an empty task as a re-launch, not as a position.
+Read the brief and paste its text into the prompt. Assert it is non-empty
+before launching: a seat handed an empty brief burns a full run refusing to
+invent a position from nothing. Treat a seat that reports an empty task as a
+re-launch, not as a position.
 
-Tell the seat to change nothing in the repository (its brief is its only
-hold) and to write its answer to $SP/claude.json as well as returning it.
-Task notifications truncate long results, and digging the full object back out
-of the workflow journal costs a round trip you do not need.
+When the agent finishes, validate the file, never the notification (task
+notifications truncate long results):
 
-Fallback when Workflow is unavailable: the Agent tool. It has NO effort
-parameter — flag the seat as "effort: session default (uncontrolled)" in the
-roster so the asymmetry is on the record.
+  python3 "$SP/grok_json.py" "$SP/claude.json" "$SP/arch-schema.json" > "$SP/claude-answer.json"
+
+On failure, SendMessage the same agent id once with the parser's error and ask
+it to rewrite the file; it keeps its context, so this costs one short turn.
+Still failing → report the seat as degraded, like any other seat.
+
+Every Claude seat call — fan-out, rebuttal, refutation — goes this way, with
+that stage's effort and schema and its own output file (claude-rebuttal.json,
+claude-refute-<n>.json). Rebuttal and refutation are fresh agents, like the
+other seats' fresh sessions, not a SendMessage to the fan-out agent.
+
+If this session's Agent tool has no effort parameter (older Claude Code),
+launch without it and flag the seat "effort: session default (uncontrolled)"
+in the roster so the asymmetry is on the record.
 ```
 
-The user invoking `/council` is the explicit opt-in that Workflow orchestration requires. `model:` is the resolved Claude alias, written in literally, never the session model.
+`model` is the resolved Claude alias, written in literally, never the session model.
 
 **You do not hold a position yourself.** You are the chair. Claude's argument comes from the subagent, on the record with a declared model and effort exactly like the other seats. If you both argue a position and judge the outcome, you are scoring your own case — and synthesis is precisely where a thumb on the scale does the most damage.
 
@@ -477,13 +495,19 @@ GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/r
 Write the same change the other seats were pointed at (`git diff main...HEAD` when the user named a base, with no throwaway index needed). An empty `review.diff` is a chair error to fix before launch, not a seat with no findings.
 
 ```text
-Claude's seat — Workflow agent(), same rules as architect mode:
-  agent("Review the uncommitted diff in <REPO>. Change nothing in the repository.
-         Findings return only via the structured output.",
-        {model: '<$CLAUDE_MODEL>', effort: 'xhigh', schema: <find-schema>})
+Claude's seat — the Agent tool, same rules as architect mode:
+  subagent_type: "general-purpose", model: <$CLAUDE_MODEL>, effort: xhigh
+  prompt: "Review the change in <REPO> (git diff HEAD, or git diff <base>...HEAD
+           when the user named a base — the same change the other seats got). Read the
+           diff, then the files it touches. Change nothing in the repository.
+           Write your findings, a single JSON object matching this schema, to
+           $SP/claude-find.json and also return it as your final message."
+          + the schema from $SP/find-schema.json
+
+  python3 "$SP/grok_json.py" "$SP/claude-find.json" "$SP/find-schema.json" > "$SP/claude-findings.json"
 ```
 
-Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model:` and `effort:` explicit, the resolved alias, never the session model.
+Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model` and `effort` explicit, the resolved alias, never the session model.
 
 ### 3c. Normalize and dedupe
 

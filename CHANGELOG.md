@@ -6,6 +6,21 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.4.1 — 2026-12-20
+
+#### Changed
+
+- The Claude seat runs as an Agent-tool subagent instead of through the
+  Workflow tool. The Agent tool now takes `effort`, which was the main reason
+  for Workflow, so every Claude seat call passes `model` and `effort`
+  explicitly. The seat writes its JSON answer to `$SP/claude*.json`, and the
+  chair checks it with the same parser as the Grok seats (now also accepting
+  a bare answer file). One `SendMessage` retry follows a failed check. This
+  removes the workflow-args trap (briefs arriving stringified or empty) and
+  the extra orchestration for a single call.
+- An older Claude Code whose Agent tool has no `effort` still runs the seat,
+  flagged "effort: session default (uncontrolled)" in the roster.
+
 ### 0.4.0 — 2026-12-20
 
 #### Changed
@@ -180,6 +195,13 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.3.1 — 2026-12-20
+
+#### Fixed
+
+- A Claude consult now passes the resolved effort to the Agent tool instead
+  of claiming the tool has no effort parameter and ignoring `--effort`.
 
 ### 0.3.0 — 2026-12-20
 
