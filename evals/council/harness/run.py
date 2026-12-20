@@ -51,12 +51,13 @@ to how you run the council:
 - The full fan-out and the --deep refutation round are pre-approved: cost,
   duration, and session count. Do not pause to ask before launching.
 - After the final report, do both of these:
-  1. Copy every file in your council scratchpad directory into {sp}/ (cp -R).
-     Each seat's raw fan-out output must be there as <seat>-find.json
-     (codex-find.json, grok-find.json, gemini-find.json, claude-find.json),
-     exactly as the provider or subagent returned it. When the Claude seat's
-     findings exist only in the workflow or agent result, write that
-     validated object to {sp}/claude-find.json verbatim, unedited.
+  1. Copy your whole council scratchpad directory, subdirectories included,
+     into {sp}/ (cp -R "<scratchpad>/." {sp}/). Every seat's fan-out output
+     must be there under the names the council skill gives it (for example
+     codex-find.json, grok-findings.json, gemini-find.json,
+     claude-out/claude-find.json, claude-findings.json), unedited. When the
+     Claude seat's findings exist only in the subagent's result, write that
+     validated object to {sp}/claude-findings.json verbatim.
   2. Write {report} as JSON matching this schema exactly. `findings` is the
      deduplicated union of every seat's fan-out findings, before refutation;
      record for each one whether refutation refuted it and whether your final

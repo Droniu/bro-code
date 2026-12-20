@@ -25,7 +25,7 @@ Every case-run executes `/council review --deep` once. That run's artifacts are 
 
 | Stage | Source |
 |---|---|
-| `seat:codex`, `seat:grok`, `seat:gemini`, `seat:claude` | each seat's raw fan-out findings, copied from the council scratchpad |
+| `seat:codex`, `seat:grok`, `seat:gemini`, `seat:claude` | each seat's fan-out findings, copied from the council scratchpad (the chair-parsed `<seat>-findings.json` where the skill writes one) |
 | `union` | the deduplicated union the chair built |
 | `post_refutation` | the union minus findings the `--deep` round refuted |
 | `final` | what the chair's final report kept |

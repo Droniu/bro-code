@@ -97,6 +97,21 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(common.seat_file(self.tmp, "codex").name, "codex-find.json")
         self.assertIsNone(common.seat_file(self.tmp, "grok"))
 
+    def test_seat_file_follows_the_current_skill(self):
+        # grok-find.json is a raw transcript now; the parsed object wins.
+        write(self.tmp / "grok-find.json", {"text": "raw transcript"})
+        write(self.tmp / "grok-findings.json", {"findings": [FINDING]})
+        path = common.seat_file(self.tmp, "grok")
+        self.assertEqual(path.name, "grok-findings.json")
+        self.assertEqual(common.extract_seat("grok", path)[:2][0], "ok")
+        # The Claude seat's own file sits in claude-out/ until the chair parses it.
+        (self.tmp / "claude-out").mkdir()
+        write(self.tmp / "claude-out" / "claude-find.json", {"findings": [FINDING]})
+        self.assertEqual(common.seat_file(self.tmp, "claude").relative_to(self.tmp).as_posix(),
+                         "claude-out/claude-find.json")
+        write(self.tmp / "claude-findings.json", {"findings": [FINDING]})
+        self.assertEqual(common.seat_file(self.tmp, "claude").name, "claude-findings.json")
+
 
 class PathTest(unittest.TestCase):
     def test_norm_path(self):

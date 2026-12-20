@@ -158,8 +158,16 @@ def load_report(path: Path) -> tuple[dict | None, list[str]]:
 WRAPPERS = {"grok": ("structuredOutput",), "gemini": ("structured_output",)}
 
 
+# Tried in order. <seat>-findings.json is the chair's parsed object: grok runs
+# without --json-schema, so grok-find.json is a raw transcript, and the Claude
+# seat writes claude-out/claude-find.json, which the chair parses the same way.
+# The other names cover codex/gemini and scratchpads from older skill versions.
+SEAT_FILES = ("{seat}-findings.json", "{seat}-find.json", "claude-out/{seat}-find.json",
+              "{seat}.json")
+
+
 def seat_file(sp_dir: Path, seat: str) -> Path | None:
-    for name in (f"{seat}-find.json", f"{seat}.json"):
+    for name in (n.format(seat=seat) for n in SEAT_FILES):
         path = sp_dir / name
         if path.is_file():
             return path
