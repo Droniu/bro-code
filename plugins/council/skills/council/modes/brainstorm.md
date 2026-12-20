@@ -193,7 +193,7 @@ The user reads the synthesis cold. They saw none of the seat answers, the pool o
 - **Full sentences.** When the synthesis runs long, cut the weakest point instead of squeezing every point into a fragment. Fragments are what make a synthesis unreadable.
 - **Drop what does not change the call.** A section with nothing that changes the call or the next step is left out, never padded. An empty "From another field" is the normal case.
 - **One screen**, about 40 lines including the footer.
-- **Process notes go last.** Degraded seats, chair mistakes a seat caught, the Gemini snapshot result and spend go in the footer, never between pieces of advice.
+- **Process notes go last.** Degraded seats, chair mistakes a seat caught, a clean Gemini snapshot and spend go in the footer, never between pieces of advice. One exception: a write the Gemini snapshot detected goes above "The call", with its stat, as SKILL.md requires.
 
 The shape, for a decision (adapt the words; keep the order):
 
@@ -215,8 +215,9 @@ told us, the one fact that would flip it and to what, and the next step.>
 
 - **<Option name>.** <What it is, in one sentence.> Best when <…>. Fails if
   <riskiest assumption>. Check it by <cheapest test>. *(<who proposed it>)*
-- <At most five, the likely choice first. Options their own proposers ranked
-  last get one closing line, by name only.>
+- <At most five, the likely choice first. An option first raised in round 2
+  joins this list in its ranked place, not after it. Options their own
+  proposers ranked last get one closing line, by name only.>
 
 ### Before you commit
 
@@ -225,7 +226,8 @@ told us, the one fact that would flip it and to what, and the next step.>
   the fact that would have flipped it>
 - **Better together:** <the combination worth keeping>
 - **From another field:** <the idea worth keeping>
-- **Missed at first:** <what round 2 surfaced, weighed against the options>
+- **Missed at first:** <a round-2 point that is not an option: a risk, a
+  constraint, a flaw in the others' reasoning>
 
 ---
 
