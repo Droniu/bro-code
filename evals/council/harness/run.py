@@ -34,7 +34,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (RUNS_DIR, SCHEMA_FILE, SEATS, extract_seat, fixture_dir,  # noqa: E402
+from common import (RESULTS_DIR, RUNS_DIR, SCHEMA_FILE, SEATS, extract_seat, fixture_dir,  # noqa: E402
                     leak_markers, load_cases, load_report, repo_name, scan_for_leaks,
                     seat_file, select_cases)
 from prepare import is_current  # noqa: E402
@@ -93,6 +93,24 @@ def council_version(plugin_dirs: list[str] | None) -> str:
     except (OSError, ValueError, AttributeError):
         pass
     return "unknown"
+
+
+PAUSE_FILE = RESULTS_DIR / "PAUSE"
+
+
+def wait_while_paused(pause_file: Path = PAUSE_FILE, poll_s: float = 60.0) -> None:
+    """Hold before the next run while the pause file exists (quota_guard.py
+    writes it when a subscription runs low). The run in progress is never cut."""
+    if not pause_file.exists():
+        return
+    try:
+        reason = pause_file.read_text().strip()
+    except OSError:
+        reason = ""
+    print(f"  paused ({reason or pause_file}); waiting for {pause_file.name} to go", flush=True)
+    while pause_file.exists():
+        time.sleep(poll_s)
+    print("  resumed", flush=True)
 
 
 def config_of(case: dict, args) -> dict:
@@ -385,6 +403,8 @@ def main() -> int:
     # covers every case once.
     for n in range(1, args.runs + 1):
         for case in cases:
+            if not args.dry_run:
+                wait_while_paused()
             print(f"{case['id']} run {n}:", flush=True)
             print(f"  {run_one(case, n, args)}", flush=True)
     return 0

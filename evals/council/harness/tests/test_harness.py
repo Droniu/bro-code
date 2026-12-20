@@ -489,6 +489,30 @@ class RunTest(unittest.TestCase):
             self.assertEqual((code, timed_out), (0, False))
             self.assert_dead(pidfile)
 
+    def test_pause_file_holds_until_removed(self):
+        import threading
+        pause = Path(tempfile.mkdtemp()) / "PAUSE"
+        self.addCleanup(shutil.rmtree, pause.parent)
+        pause.write_text("low quota: codex Weekly 9%")
+        threading.Timer(0.3, pause.unlink).start()
+        started = time.monotonic()
+        run.wait_while_paused(pause, poll_s=0.05)
+        self.assertGreaterEqual(time.monotonic() - started, 0.25)
+
+    def test_quota_windows(self):
+        import quota_guard
+        codex = {"provider": "codex", "rateWindowLabels": {"primary": "Session", "secondary": "Weekly"},
+                 "usage": {"primary": {"usedPercent": 90}, "secondary": {"usedPercent": 4}}}
+        self.assertEqual(quota_guard.windows(codex), {"Session": 10, "Weekly": 96})
+        agy = {"provider": "antigravity", "usage": {
+            "primary": {"usedPercent": 8}, "secondary": {"usedPercent": 99},
+            "extraRateWindows": [
+                {"title": "Gemini 5-hour", "window": {"usedPercent": 8}},
+                {"title": "Gemini weekly", "window": {"usedPercent": 7}},
+                {"title": "Claude/GPT weekly", "window": {"usedPercent": 99}}]}}
+        # Only the Gemini windows count: the seat never uses agy's Claude/GPT quota.
+        self.assertEqual(quota_guard.windows(agy), {"Gemini 5-hour": 92, "Gemini weekly": 93})
+
     def test_council_version_from_plugin_dir(self):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
