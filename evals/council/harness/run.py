@@ -74,8 +74,30 @@ def build_prompt(seats: list[str], out: Path) -> str:
                                  schema=SCHEMA_FILE.read_text().strip())
 
 
+def council_version(plugin_dirs: list[str] | None) -> str:
+    """The council version claude -p will load: a --plugin-dir checkout's own
+    plugin.json, else the installed plugin's record. Runs of different versions
+    must not be scored as one config, and council releases often."""
+    for d in plugin_dirs or []:
+        try:
+            meta = json.loads((Path(d) / ".claude-plugin" / "plugin.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if meta.get("name") == "council":
+            return str(meta.get("version", "unknown"))
+    try:
+        installed = json.loads((Path.home() / ".claude" / "plugins" / "installed_plugins.json").read_text())
+        for key, entries in installed.get("plugins", {}).items():
+            if key.split("@")[0] == "council" and entries:
+                return str(entries[0].get("version", "unknown"))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "unknown"
+
+
 def config_of(case: dict, args) -> dict:
     return {"model": args.model, "seats": list(args.seats),
+            "council_version": council_version(args.plugin_dir),
             "permission_mode": args.permission_mode,
             "plugin_dirs": [str(Path(p).resolve()) for p in args.plugin_dir or []],
             "base": case["base"], "head": case["head"]}
@@ -359,8 +381,10 @@ def main() -> int:
     if not cases:
         print("no cases matched", file=sys.stderr)
         return 1
-    for case in cases:
-        for n in range(1, args.runs + 1):
+    # Run 1 of every case before any run 2, so a suite cut short by quota still
+    # covers every case once.
+    for n in range(1, args.runs + 1):
+        for case in cases:
             print(f"{case['id']} run {n}:", flush=True)
             print(f"  {run_one(case, n, args)}", flush=True)
     return 0

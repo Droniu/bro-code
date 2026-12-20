@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -487,6 +488,13 @@ class RunTest(unittest.TestCase):
                                             tmp / "o", tmp / "e", poll_s=10)
             self.assertEqual((code, timed_out), (0, False))
             self.assert_dead(pidfile)
+
+    def test_council_version_from_plugin_dir(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        write(d / "other" / ".claude-plugin" / "plugin.json", {"name": "ship", "version": "9.9.9"})
+        write(d / "council" / ".claude-plugin" / "plugin.json", {"name": "council", "version": "1.2.3"})
+        self.assertEqual(run.council_version([str(d / "other"), str(d / "council")]), "1.2.3")
 
     def test_token_pids_finds_an_orphan(self):
         token = "t" + os.urandom(6).hex()
