@@ -2,3 +2,4 @@ node_modules/
 .DS_Store
 evals/council/results/
 __pycache__/
+*.pyc

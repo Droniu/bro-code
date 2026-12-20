@@ -6,6 +6,56 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.4.0 — 2026-12-20
+
+#### Changed
+
+- Seat models come from `scripts/resolve_model.py` instead of names written
+  in the skill. Defaults are selectors resolved against each CLI's live
+  catalog: newest `sol` (Codex), newest `grok-<version>` (Grok), newest
+  `neon` (Gemini), the `opus` alias (Claude). Codex no longer inherits the
+  `model` key from `~/.codex/config.toml`, and Grok no longer runs the CLI's
+  marked default, which can lag the newest model.
+- Nicknames resolve against the catalogs, not a table in the skill, so a new
+  model family works the day a CLI lists it.
+- Smoke tests run the model each seat will actually use.
+
+#### Added
+
+- Optional `~/.config/bro-code/models.json` (or `$BRO_CODE_MODELS`) sets a
+  model and/or fan-out effort per provider.
+- `/council defaults` shows each seat's effective model, effort and source.
+  Asking in plain words ("make astra the default for codex") saves it
+  through the resolver's `--set`/`--unset`, which refuse models the catalog
+  lacks. The first roster of a session points at `/council defaults` while
+  any seat runs a built-in default. The skill now has an `argument-hint`.
+
+### 0.3.4 — 2026-12-20
+
+#### Fixed
+
+- Grok seats no longer pass `--json-schema`. Grok applies the schema to
+  every agent message and ends the run at the first one without a tool call,
+  so a schema'd seat usually answered (empty, placeholder, or invented
+  findings) without reading the repository. That happened in 19 of 19 test
+  runs on grok 0.2.103 and 1.0.116. The schema now goes in the prompt, the
+  chair parses the last matching JSON object from the reply, and a one-turn
+  `--resume --json-schema` call salvages a seat that was cut short.
+- Grok seats get `-s <uuid>` and a same-shell wall-clock watchdog, so a
+  timed-out seat can still be resumed for its findings instead of leaving an
+  empty file.
+- The salvage turn is truly tool-free: `--tools todo_write` plus
+  `--disallowed-tools search_tool,use_tool`. Without both, a file read or MCP
+  lookup can use up the single turn before any JSON is written.
+- After code review: the grok seat blocks run in the background, so a seat
+  can outlive the 10-minute foreground limit. The parser now checks types,
+  enums and nested items. Session ids and salvage outputs are kept per call
+  in `$SP`. The watchdog no longer holds the call's output open. A refutation
+  schema is defined. The `Cancelled` notes now describe grok 1.x.
+- The envelope notes cover grok 1.x: the reply is at `.result`, the stop
+  reason is `end_turn`, and a run that hits `--max-turns` reports
+  `max_turn_requests`.
+
 ### 0.3.3 — 2026-12-19
 
 #### Fixed
@@ -130,6 +180,36 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.3.0 — 2026-12-20
+
+#### Changed
+
+- The consultant's model comes from `scripts/resolve_model.py`, shared with
+  council: same defaults, nickname lookup against live catalogs, and the same
+  optional `~/.config/bro-code/models.json`. A config `effort` sits between
+  `--effort` and the session's effort.
+- Usage and roster examples use placeholders instead of model slugs.
+
+#### Added
+
+- `/consult defaults` and plain-word default changes, same as council's.
+
+### 0.2.2 — 2026-12-20
+
+#### Fixed
+
+- The grok stop-reason checks accept grok 1.x's `end_turn` alongside
+  0.2.x's `EndTurn`, so a successful grok consult is no longer read as failed.
+- The `default` / `dontAsk` row now runs grok with `--sandbox read-only`. On
+  grok 1.0.116 a headless `--permission-mode default` run wrote a file in its
+  working directory without asking. The sandbox blocks that.
+- The `acceptEdits` row adds `--deny Bash`. On grok 1.0.116 the consultant
+  ran shell commands as well as edits. Verified live: with the deny rule it
+  edited the file and was refused the command.
+- grok 1.x envelopes keep the answer at `.result` and the session id at
+  `.session_id`. A follow-up with no session id starts a new consult rather
+  than running a bare `--resume`.
 
 ### 0.2.1 — 2026-12-19
 
