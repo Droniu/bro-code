@@ -55,6 +55,18 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat's own working directory, not always in `$REPO`.
 - The Gemini quota meter is recorded before the first seat runs, so the
   cost line can report the run's draw.
+- Brainstorm seats work in a fresh `mktemp -d` directory outside the
+  council's scratch directory, so they can't read each other's raw answers,
+  and every run starts without a previous run's attachments. Before this,
+  the working directory sat beside every seat's output and was never created
+  or cleared.
+- The Grok salvage takes the schema's full path, matching the seat launcher.
+  Before this it expanded to a path that did not exist.
+- The Gemini working-tree snapshot runs whenever there is a repository. Plan
+  mode can write by absolute path from any working directory.
+- Cross-pollination names its launch values: a per-seat brief file, output
+  name `cp` (round 1 is `bs`), workdir, and Grok turns. Before this a chair
+  could reuse round 1's names and overwrite its answers and Grok session ids.
 
 #### Changed
 

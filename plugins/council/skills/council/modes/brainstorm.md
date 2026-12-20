@@ -22,14 +22,21 @@ Then settle two things yourself, without asking:
 
 ## 2. Context and where seats work
 
-**Default: seats are not pointed at the repository.** They start in `$SP/ctx`, a directory holding only what the chair puts there, and the brief carries the material. This keeps a product question from sending your code to four vendors by default, and it is faster.
+**Default: seats are not pointed at the repository.** They start in `$CTX`, a fresh directory holding only what the chair puts there, and the brief carries the material. Create it once per council, before writing anything into it:
 
-This is where the seats are pointed, not a wall around them. Read-only sandboxes block writes, not reads: Codex's `-s read-only`, Grok's `--sandbox read-only` and Gemini's plan mode let a seat that goes looking read files outside `$SP/ctx`. The Claude seat runs as a subagent of this session and starts with the user's CLAUDE.md files loaded. Say "not pointed at the repo", never "no repo access", and add `claude seat: has session context` to the roster so the asymmetry is on the record.
+```bash
+CTX=$(mktemp -d "${TMPDIR:-/tmp}/council-ctx.XXXXXX"); echo "CTX=$CTX"
+```
 
-- Write the material into the brief itself (below). Attachments (mockups, PDFs, spreadsheets) are copied into `$SP/ctx/` and listed in the brief by file name.
+`$CTX` is outside `$SP` on purpose: `$SP` holds every seat's raw output with names and picks, and a seat started next to it could read the others' answers and break both rounds' independence. A fresh directory per council also means no stale attachments from an earlier run. Like `$SP`, write the path into each command literally. This keeps a product question from sending your code to four vendors by default, and it is faster.
+
+This is where the seats are pointed, not a wall around them. Read-only sandboxes block writes, not reads: Codex's `-s read-only`, Grok's `--sandbox read-only` and Gemini's plan mode let a seat that goes looking read files outside `$CTX`. The Claude seat runs as a subagent of this session and starts with the user's CLAUDE.md files loaded. Say "not pointed at the repo", never "no repo access", and add `claude seat: has session context` to the roster so the asymmetry is on the record.
+
+- Write the material into the brief itself (below). Attachments (mockups, PDFs, spreadsheets) are copied into `$CTX/` and listed in the brief by file name.
 - Not every CLI's file tools can read images. For each image, add a factual description to the brief: layout, copy, colours, hierarchy. Do not evaluate it ("cleaner", "more modern"), because your description is the only view some seats get, and an evaluative one decides the question for them.
 - Product facts from the repository (README, positioning, pricing page) go in as quotes, not as your summary of them. Your summary is a bias vector.
-- `$WORKDIR` is `$SP/ctx`. Codex needs `--skip-git-repo-check` there: outside a git repository it refuses to run without the flag (verified on codex-cli 0.166.0). Grok takes `--cwd "$SP/ctx"`, Gemini runs from `$SP/ctx`, and the Claude seat is told to read only `$SP/ctx`. The sandbox flags stay as Step 2 sets them. The Gemini working-tree snapshot is not needed, because the repository is not the seat's workspace.
+- `$WORKDIR` is `$CTX`. Codex needs `--skip-git-repo-check` there: outside a git repository it refuses to run without the flag (verified on codex-cli 0.166.0). Grok takes `--cwd "$CTX"`, Gemini runs from `$CTX`, and the Claude seat is told to read only `$CTX`. The sandbox flags stay as Step 2 sets them.
+- **Keep the Gemini working-tree snapshot whenever `$REPO` is non-empty**, even though the seat does not work there. Plan mode is held only by the CLI, and allow rules or a writing MCP tool can write to the repository by absolute path from any working directory. Skip it only outside a git repository.
 
 **`--repo`** points seats at `$REPO` as in architect mode, with all of Step 2 including the Gemini snapshot. Use it when the code is part of the evidence: what is already built, what is cheap to add, what the data model allows.
 
@@ -146,7 +153,16 @@ Merging is chair framing, so keep it conservative: merge only options a seat wou
 - What everyone missed.
 - Whether this changes your recommendation (yes/no + what).
 
-Rebuttal-row efforts. The pool is large (a full round-1 set ran to about 50 KB in testing), so the Claude seat gets it by file; see "Launching a seat". Schema `$SP/crosspoll-schema.json`; the Grok seat runs it the Grok-seats way with a fresh `-s` session:
+**Launching round 2.** Each seat gets its own brief, because of its own-recommendation line: write `$SP/cp-brief-<seat>.md` (the pool, that seat's line, and the questions above) for codex, grok, gemini and claude. Then launch as in "Launching a seat", with rebuttal-row efforts:
+
+- `<brief>` is that seat's `$SP/cp-brief-<seat>.md`.
+- `<schema>` is `$SP/crosspoll-schema.json`.
+- `<name>` is `cp`. It must differ from round 1's `bs`, or round 2 overwrites round 1's answers and Grok session ids, and a salvage resumes the wrong session.
+- `$WORKDIR` is the same as round 1 (`$CTX`, or `$REPO` with `--repo`).
+- Grok gets a fresh `-s` session and `--max-turns 8` (`15` with `--repo`). Its read instruction is *"Check a claim against the attached files only when you need to."*
+- The pool is large (a full round-1 set ran to about 50 KB in testing), so the Claude seat gets its brief by file under `$SP/claude-in/`; see "Launching a seat".
+
+Schema `$SP/crosspoll-schema.json`, which the Grok seat gets in its prompt the Grok-seats way:
 
 ```json
 {"type":"object","properties":{

@@ -126,7 +126,7 @@ Claude chairs and needs no smoke test. Its seat runs unless `--only` excludes `c
 
 ## Step 2 — Sandboxing (non-negotiable)
 
-In architect and review mode, and in brainstorm with `--repo`, every seat has **full repository read access**. Brainstorm without `--repo` starts seats in `$SP/ctx` instead. That is where they are pointed, not a read barrier: the profiles below block writes, not reads (see its mode file). In every mode, no seat may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile that blocks writes to the repository, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
+In architect and review mode, and in brainstorm with `--repo`, every seat has **full repository read access**. Brainstorm without `--repo` starts seats in `$CTX`, a fresh directory outside both the repository and `$SP`, instead. That is where they are pointed, not a read barrier: the profiles below block writes, not reads (see its mode file). In every mode, no seat may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile that blocks writes to the repository, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
 
 | Provider | Enforcement |
 |---|---|
@@ -263,7 +263,7 @@ So every Grok seat call (fan-out, rebuttal, refutation) follows the same three s
    EOF
    ```
 
-3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog. `<call>` and `<answer>` are the failed call's output and answer names (`grok-find` and `grok-findings` in review mode), so parallel rebuttal or refutation salvages don't overwrite each other, and the salvaged answer lands where the failed parse left an empty file. `$WORKDIR` is the directory the failed call ran in (its `--cwd`), so a brainstorm seat is resumed in `$SP/ctx`, not in the repository:
+3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog. `<call>` and `<answer>` are the failed call's output and answer names (`grok-find` and `grok-findings` in review mode), so parallel rebuttal or refutation salvages don't overwrite each other, and the salvaged answer lands where the failed parse left an empty file. `$WORKDIR` is the directory the failed call ran in (its `--cwd`), so a brainstorm seat is resumed in `$CTX`, not in the repository. `<schema>` is the schema file's full path, as in "Launching a seat":
 
    Tool-free means two flags. `--tools todo_write` is an allowlist holding one tool that cannot read anything, and `--disallowed-tools search_tool,use_tool` removes the MCP meta-tools that an allowlist leaves in place. Without them, a file read or MCP lookup can use up the single turn before any JSON is written. Verified 2026-12-20 on grok 1.0.116: with both flags a one-turn run had no tools to call and answered in one turn, and a salvage made this way returned 4 schema-valid findings. `--tools ""` and `--tools none` leave every tool in place (the CLI warns that `none` "names no tool").
 
@@ -272,9 +272,9 @@ So every Grok seat call (fan-out, rebuttal, refutation) follows the same three s
    grok -p "Stop exploring. Report what you found, using only what you actually read, as JSON matching the schema." \
      --resume "$GSID" --cwd "$WORKDIR" $GROK_MODEL_ARGS --sandbox read-only --reasoning-effort low \
      --tools todo_write --disallowed-tools search_tool,use_tool \
-     --output-format json --json-schema "$(cat "$SP/<schema>.json")" --max-turns 1 > "$SP/<call>-salvage.json" & p=$!
+     --output-format json --json-schema "$(cat "<schema>")" --max-turns 1 > "$SP/<call>-salvage.json" & p=$!
    ( sleep 900; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok salvage exit=$?"; kill $w 2>/dev/null
-   python3 "$SP/grok_json.py" "$SP/<call>-salvage.json" "$SP/<schema>.json" > "$SP/<answer>.json"
+   python3 "$SP/grok_json.py" "$SP/<call>-salvage.json" "<schema>" > "$SP/<answer>.json"
    ```
 
    Expect to need it. In testing a 20-turn review seat used every turn (8.5 minutes) before it wrote an answer, and salvage turned that run and two watchdog-killed runs into 7–10 schema-valid findings each.
@@ -351,7 +351,8 @@ independent — the same kind of hold as "change nothing". Never name another
 seat's file to it.
 
 A brief too large to paste (a brainstorm cross-pollination pool ran to about
-50 KB) goes by file instead: put it in $SP/claude-in/, add "Read
+50 KB) goes by file instead: clear the directory first (rm -rf "$SP/claude-in"
+&& mkdir -p "$SP/claude-in"), put it in $SP/claude-in/, add "Read
 $SP/claude-in/<file> in full before anything else; it is your whole task" to
 the prompt (the one file under $SP outside $WORKDIR the seat may read), and
 tell the seat to return "EMPTY BRIEF" in every string field if that file is
