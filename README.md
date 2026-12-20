@@ -74,7 +74,7 @@ claims the same name, and the fully-qualified forms (`/council:council`,
 
 ### council — second opinions with teeth
 
-Fans your architecture question or diff out to every model CLI you have
+Fans your diff, architecture question, or product question out to every model CLI you have
 installed (Codex, Grok, Gemini) plus a separately-spawned Claude seat — then makes
 them fight, and makes the fight fair:
 
@@ -103,6 +103,10 @@ What the side-by-side "ask three models" tools don't do, this does:
   merit, not brand deference.
 - **Assumption surfacing** — every position must state its `key_assumption`;
   most disagreements turn out to be different unstated assumptions.
+- **One level up** — in brainstorm mode, every seat has to name the
+  unstated requirements the answer depends on and say when the question is
+  premature ("no users yet? one VPS beats both clouds"), before it offers
+  options.
 - **Refutation by default** — in review mode, findings go to a *different*
   model instructed to refute them, with `refuted: true` as the default,
   because AI review's dominant failure mode is confident false positives.
@@ -115,6 +119,7 @@ What the side-by-side "ask three models" tools don't do, this does:
 ```text
 /plugin install council@bro-code
 /council architect "should we split this service?"
+/council brainstorm "which onboarding mockup should we ship?"
 /council review --deep
 ```
 

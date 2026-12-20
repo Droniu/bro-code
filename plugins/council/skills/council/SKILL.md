@@ -1,7 +1,7 @@
 ---
 name: council
-description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a Claude subagent seat bound by its brief in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead. Also use to show or change which models and efforts the council seats use by default ("make astra the council's codex", "council defaults").
-argument-hint: "architect <question> [--solo] | review [--deep] [--base <branch>] | defaults"
+description: Convene a multi-model council for adversarial code review, architecture critique, or product/design/business brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a Claude subagent seat bound by its brief in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, an architecture critique from several models at once, or wants several models to brainstorm a product, design, or business question (including whether it is the right question to ask). For one named model, use consult instead. Also use to show or change which models and efforts the council seats use by default ("make astra the council's codex", "council defaults").
+argument-hint: "architect <question> [--solo] | brainstorm <question> [--repo] [--solo] | review [--deep] [--base <branch>] | defaults"
 ---
 
 # Council
@@ -13,6 +13,9 @@ Claude Code chairs. Every model — including Claude — argues from a seat with
 ```text
 /council architect "<question>"      positions → rebuttal → synthesis
 /council architect "<q>" --solo      skip rebuttal round (faster, cheaper)
+/council brainstorm "<question>"     reframes + options → cross-pollination → synthesis
+/council brainstorm "<q>" --repo     let seats read the repository too
+/council brainstorm "<q>" --solo     skip cross-pollination
 /council review                      review current diff, all providers
 /council review --deep               + cross-model refutation of findings
 /council review --base main          review against a base branch
@@ -43,7 +46,7 @@ Users find this from the command itself, not the README, so the skill does the e
 
 - **Provider CLIs are all optional.** The council runs with whoever is present: [Codex CLI](https://github.com/openai/codex) (`codex`), [Grok CLI](https://docs.x.ai) (`grok`), [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`) for the Gemini seat. Each must be installed and authenticated by you, on your account, at your cost. The Claude seat needs no extra install.
 - **A council of one is a degraded council.** With only the Claude seat available, the chair and the sole seat are the same model family. Say so plainly in the roster — the user is getting one family's opinion, not cross-model disagreement, which is the entire value proposition.
-- **Data exposure:** every seat reads your code and sends what it reads to that provider's API. Read-only sandboxing keeps seats from writing to your repository; it is **not** a privacy control. Do not convene the council on codebases you may not share with those vendors.
+- **Data exposure:** every seat reads your code and sends what it reads to that provider's API. Brainstorm without `--repo` points seats at the brief's material instead, which narrows what they read but does not stop a seat that goes looking. Read-only sandboxing keeps seats from writing to your repository; it is **not** a privacy control. Do not convene the council on codebases you may not share with those vendors.
 - **Cost:** every consultation is a real session against each provider's quota. See the sessions table at the bottom. Announce before an expensive fan-out.
 
 ## Models and reasoning effort
@@ -58,7 +61,7 @@ What the resolver cannot know:
 - **Codex**: it reads `~/.codex/models_cache.json`, hidden models excluded. With no cache it returns an error: seat codex without `-m` and say "codex: CLI default (no model catalog)" in the roster. The user's `~/.codex/config.toml` `model` is their direct-use default; the seat passes `-m` and does not read it.
 - **Grok**: confirm the served model post-hoc from `.modelUsage` in the response envelope and report that.
 - **Gemini**: pass the **bare** slug plus `--effort`. A suffixed slug the user copied from `agy models` resolves to its bare slug with `slug_effort` set: use that as the seat's fan-out effort unless `--effort` was given. A suffixed slug combined with `--effort` is rejected as a conflict. A model with `efforts: null` (orchestrator slugs) rejects `--effort` altogether: drop the flag and put "effort: n/a" in the roster, and seat one only when the user names it. The catalog follows the signed-in plan, so a model it lacks is an error, never a substitution. `agy` also serves Claude models, but the resolver never returns one for gemini; a Claude slug the user forces into this seat is a second Claude seat, not another family, so refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
-- **Claude seat**: the resolver returns an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: put it in the roster. **Never let the seat inherit the session model.** The Agent tool runs the main-loop model when `model` is omitted — pass `model` (and `effort`) explicitly on every seat call, both modes, every stage. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
+- **Claude seat**: the resolver returns an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: put it in the roster. **Never let the seat inherit the session model.** The Agent tool runs the main-loop model when `model` is omitted — pass `model` (and `effort`) explicitly on every seat call, in every mode, every stage. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
 
 **Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, gemini per model (the resolver's `efforts`), claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster (`agy` rejects it up front and lists the levels the model does take). **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
 
@@ -76,11 +79,13 @@ Ceiling asymmetry is real (claude reaches `max`, codex `xhigh`, gemini `xhigh`, 
 Run each block as its **own** Bash call — one long chained command trips the permission splitter and stalls the whole detection step waiting for approval.
 
 ```bash
-SP="<session scratchpad dir>/council"; mkdir -p "$SP"; REPO=$(git rev-parse --show-toplevel); echo "REPO=$REPO"
+SP="<session scratchpad dir>/council"; mkdir -p "$SP"; REPO=$(git rev-parse --show-toplevel 2>/dev/null); echo "REPO=${REPO:-none}"
 command -v codex; command -v grok; command -v agy
 ```
 
-`$SP` and `$REPO` stand for those two concrete paths in every block of this skill. Shell state does not survive between Bash calls, so write them into each command literally — an unset `$REPO` hands a seat an empty path.
+`$SP` and `$REPO` stand for those two concrete paths in every block of this skill. Shell state does not survive between Bash calls, so write them into each command literally — an unset `$REPO` hands a seat an empty path. `$REPO` is empty outside a git repository. Architect, review, and brainstorm with `--repo` need it: outside a repository, say so and stop. Brainstorm without `--repo` does not need it.
+
+The smoke tests below run in `$SP`, not in the repository: they test the CLI, and `$SP` exists in every mode. Codex needs `--skip-git-repo-check` there.
 
 Resolve every seat's model before smoking it. Write the catalogs of the installed CLIs (skip the line for a CLI that is missing), then resolve. `grok models` runs in this shell, by name, for the same shell-function reason as the grok smoke test below:
 
@@ -95,14 +100,14 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --all --catalog grok="$
 Drop a `--catalog` for a CLI you skipped. When the user named a seat's model (a flag or a nickname), resolve that seat on its own instead: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --provider <seat> --catalog … "<what they said>"`. Below, `$CODEX_MODEL`, `$GROK_MODEL`, `$GEMINI_MODEL` and `$CLAUDE_MODEL` stand for the resolved `model` values, written in literally like `$SP`. `$CODEX_MODEL_ARGS` is `-m "$CODEX_MODEL"`, or empty when codex came back with "no codex catalog" (roster: "CLI default (no model catalog)"). `$SMOKE_EFFORT` is the first, cheapest entry of that seat's `efforts`; when `efforts` is `null`, leave the effort flag out of its smoke call.
 
 ```bash
-timeout 90 codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS -c model_reasoning_effort="$SMOKE_EFFORT" \
+timeout 90 codex exec --ephemeral --skip-git-repo-check -s read-only -C "$SP" $CODEX_MODEL_ARGS -c model_reasoning_effort="$SMOKE_EFFORT" \
   -o "$SP/smoke-codex.txt" < /dev/null "Reply with exactly: OK"; echo "codex exit=$?"; cat "$SP/smoke-codex.txt"
 ```
 
 No `timeout` here: it is an external program, so `timeout 90 grok` runs the `grok` binary on PATH and skips a `grok` shell function that injects the API key or `GROK_HOME`. The seat then fails "Not signed in" on every council while direct `grok` calls work. The watchdog below stays in the current shell, so the function still applies; the decision is the parsed `OK`, not the exit code.
 
 ```bash
-grok -p "Reply with exactly: OK" --cwd "$REPO" -m "$GROK_MODEL" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
+grok -p "Reply with exactly: OK" --cwd "$SP" -m "$GROK_MODEL" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
 ( sleep 90; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('stopReason'),'|',(d.get('text') or d.get('message') or '')[:120])"
 ```
@@ -113,7 +118,7 @@ python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('st
 python3 -c "import json;d=json.load(open('$SP/smoke-gemini.json'));print(d.get('status'),'|',(d.get('response') or d.get('error') or '')[:120])"
 ```
 
-Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
+Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. With a Gemini seat on a subscription login, record its quota meter now, before any seat runs: `agy usage > "$SP/agy-usage.before"` (Cost says what to do with it). `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
 
 A seat that does not come back `OK` **is not on the roster**. Name it and its reason in one line and convene without it. Two seats announced honestly beat four announced and two retracted mid-run.
 
@@ -121,7 +126,7 @@ Claude chairs and needs no smoke test. Its seat runs unless `--only` excludes `c
 
 ## Step 2 — Sandboxing (non-negotiable)
 
-Every seat has **full repository read access** and none may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile that blocks writes to the repository, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
+In architect and review mode, and in brainstorm with `--repo`, every seat has **full repository read access**. Brainstorm without `--repo` starts seats in `$CTX`, a fresh directory outside both the repository and `$SP`, instead. That is where they are pointed, not a read barrier: the profiles below block writes, not reads (see its mode file). In every mode, no seat may write to the repository. What holds each seat to that differs, strongest first: Codex and Grok run under an OS sandbox profile that blocks writes to the repository, Gemini under a CLI permission mode, and the Claude seat under its brief alone.
 
 | Provider | Enforcement |
 |---|---|
@@ -205,7 +210,7 @@ Codex's `--output-schema` and Gemini's `--json-schema` shape only the final answ
 
 So every Grok seat call (fan-out, rebuttal, refutation) follows the same three steps:
 
-1. **Run free.** Append the schema to the brief with this instruction: *"Explore the repository first: read the diff and the files it touches before you conclude anything. Your LAST message, and only that one, is the answer: a single JSON object matching this schema, with no prose around it."* Pass no `--json-schema`. Pass a fresh `-s "$GSID"` (a UUID you choose), so the session can be resumed even when the run leaves no envelope, and write it to `$SP/<call>.sid` (`<call>` is the call's output name, such as `grok-find`): shell state does not survive between Bash calls, and salvage reads the id back from that file. Wrap the call in the same-shell watchdog from Step 1, because `--max-turns` caps turns, not time. **Launch every Grok seat block, and every salvage block, with the Bash tool's `run_in_background`**: a foreground Bash call is cut off at 10 minutes, well before these watchdogs fire.
+1. **Run free.** Append the schema to the brief with the mode's read instruction (its mode file gives it) followed by: *"Read before you conclude anything. Your LAST message, and only that one, is the answer: a single JSON object matching this schema, with no prose around it."* Pass no `--json-schema`. Pass a fresh `-s "$GSID"` (a UUID you choose), so the session can be resumed even when the run leaves no envelope, and write it to `$SP/<call>.sid` (`<call>` is the call's output name, such as `grok-find`): shell state does not survive between Bash calls, and salvage reads the id back from that file. Wrap the call in the same-shell watchdog from Step 1, because `--max-turns` caps turns, not time. **Launch every Grok seat block, and every salvage block, with the Bash tool's `run_in_background`**: a foreground Bash call is cut off at 10 minutes, well before these watchdogs fire.
 2. **Parse.** Pull the last JSON object that matches the schema (required keys, types, enums, no extra keys, nested items included) out of the reply. Write the parser once per council whenever Grok or Claude is seated — the Claude seat's `$SP/claude*.json` files go through it too (a file that is itself a matching object passes as-is):
 
    ```bash
@@ -258,18 +263,18 @@ So every Grok seat call (fan-out, rebuttal, refutation) follows the same three s
    EOF
    ```
 
-3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog. `<call>` and `<answer>` are the failed call's output and answer names (`grok-find` and `grok-findings` in review mode), so parallel rebuttal or refutation salvages don't overwrite each other, and the salvaged answer lands where the failed parse left an empty file:
+3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog. `<call>` and `<answer>` are the failed call's output and answer names (`grok-find` and `grok-findings` in review mode), so parallel rebuttal or refutation salvages don't overwrite each other, and the salvaged answer lands where the failed parse left an empty file. `$WORKDIR` is the directory the failed call ran in (its `--cwd`), so a brainstorm seat is resumed in `$CTX`, not in the repository. `<schema>` is the schema file's full path, as in "Launching a seat":
 
    Tool-free means two flags. `--tools todo_write` is an allowlist holding one tool that cannot read anything, and `--disallowed-tools search_tool,use_tool` removes the MCP meta-tools that an allowlist leaves in place. Without them, a file read or MCP lookup can use up the single turn before any JSON is written. Verified 2026-12-20 on grok 1.0.116: with both flags a one-turn run had no tools to call and answered in one turn, and a salvage made this way returned 4 schema-valid findings. `--tools ""` and `--tools none` leave every tool in place (the CLI warns that `none` "names no tool").
 
    ```bash
    GSID=$(cat "$SP/<call>.sid"); [ -n "$GSID" ] || { echo "no grok session id for <call>"; exit 1; }
    grok -p "Stop exploring. Report what you found, using only what you actually read, as JSON matching the schema." \
-     --resume "$GSID" --cwd "$REPO" $GROK_MODEL_ARGS --sandbox read-only --reasoning-effort low \
+     --resume "$GSID" --cwd "$WORKDIR" $GROK_MODEL_ARGS --sandbox read-only --reasoning-effort low \
      --tools todo_write --disallowed-tools search_tool,use_tool \
-     --output-format json --json-schema "$(cat "$SP/<schema>.json")" --max-turns 1 > "$SP/<call>-salvage.json" & p=$!
+     --output-format json --json-schema "$(cat "<schema>")" --max-turns 1 > "$SP/<call>-salvage.json" & p=$!
    ( sleep 900; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok salvage exit=$?"; kill $w 2>/dev/null
-   python3 "$SP/grok_json.py" "$SP/<call>-salvage.json" "$SP/<schema>.json" > "$SP/<answer>.json"
+   python3 "$SP/grok_json.py" "$SP/<call>-salvage.json" "<schema>" > "$SP/<answer>.json"
    ```
 
    Expect to need it. In testing a 20-turn review seat used every turn (8.5 minutes) before it wrote an answer, and salvage turned that run and two watchdog-killed runs into 7–10 schema-valid findings each.
@@ -278,75 +283,48 @@ So every Grok seat call (fan-out, rebuttal, refutation) follows the same three s
 
 The evidence gate in Failure handling still applies to whatever comes back. A one-turn finish, or findings with no `file:line` the seat could have read, is a degraded seat.
 
-## Mode: architect
+## Launching a seat
 
-### 2a. Write the brief
-
-Identical prompt to every provider. Write it to `$SP/brief.md` so all providers demonstrably get the same input.
-
-Required contents:
-
-- The user's question **verbatim**. Do not paraphrase — your framing is a bias vector.
-- Relevant constraints from CLAUDE.md/AGENTS.md and the actual stack
-- *"Explore the repository before answering."* — every seat has full repo read access
-- *"Respond in a neutral technical register."*
-
-That last line matters: if a provider's global config (`~/.codex/AGENTS.md`, grok custom rules) applies a persona, you would otherwise measure manufactured attitude and score it as genuine disagreement.
-
-### 2b. Schema
-
-`$SP/arch-schema.json`:
-
-```json
-{"type":"object","properties":{
-  "position":{"type":"string"},
-  "reasoning":{"type":"string"},
-  "risks":{"type":"array","items":{"type":"string"}},
-  "key_assumption":{"type":"string"},
-  "confidence":{"type":"string","enum":["high","medium","low"]}
-},"required":["position","reasoning","risks","key_assumption","confidence"],
-"additionalProperties":false}
-```
-
-`key_assumption` is the highest-value field. Models rarely disagree on logic; they disagree because they assumed different things about scale, team size, or latency budget. Surfacing the assumption usually dissolves the disagreement or reveals it as the real question.
-
-### 2c. Fan out — parallel, one message, multiple Bash calls
+Architect and brainstorm launch every seat the same way. Each mode file names the placeholders: `<brief>` (the brief file), `<schema>` (the schema file), `<name>` (the output prefix), `$WORKDIR` (where the seat works), and Grok's `--max-turns`. Review hands the diff over its own way and has its own launch blocks in its mode file. Fan out in parallel: one message, several Bash calls.
 
 ```bash
-# codex — repo access. $CODEX_MODEL_ARGS is "-m <resolved model>", or empty
-# only when the resolver found no codex catalog (roster: "CLI default").
-codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS \
+# codex. $CODEX_MODEL_ARGS is "-m <resolved model>", or empty only when the
+# resolver found no codex catalog (roster: "CLI default"). Add
+# --skip-git-repo-check when $WORKDIR is not a git repository: without it codex
+# refuses to start there (verified on codex-cli 0.166.0).
+codex exec --ephemeral -s read-only -C "$WORKDIR" $CODEX_MODEL_ARGS \
   -c model_reasoning_effort="${EFFORT:-xhigh}" \
-  --output-schema "$SP/arch-schema.json" -o "$SP/codex.json" \
-  < /dev/null "$(cat "$SP/brief.md")"
+  --output-schema "<schema>" -o "$SP/codex-<name>.json" \
+  < /dev/null "$(cat "<brief>")"
 ```
 
 ```bash
-# grok — repo access, read-only sandbox. $GROK_MODEL_ARGS is "-m <resolved model>".
+# grok — read-only sandbox. $GROK_MODEL_ARGS is "-m <resolved model>".
 # Drop --reasoning-effort when effort is n/a.
-# No --json-schema: brief-grok.md is the brief plus the schema and the
-# last-message instruction ("Grok seats" above). Parse, then salvage on failure.
+# No --json-schema: $SP/brief-grok-<name>.md is the brief plus the schema, the
+# mode's read instruction and the last-message instruction ("Grok seats" above).
+# Parse, then salvage on failure.
 # Run this block with run_in_background: it can outlast a foreground Bash call.
-GSID=$(python3 -c "import uuid;print(uuid.uuid4())"); echo "$GSID" > "$SP/grok.sid"; echo "grok session $GSID"
-grok -p "$(cat "$SP/brief-grok.md")" -s "$GSID" --cwd "$REPO" $GROK_MODEL_ARGS \
+GSID=$(python3 -c "import uuid;print(uuid.uuid4())"); echo "$GSID" > "$SP/grok-<name>.sid"; echo "grok session $GSID"
+grok -p "$(cat "$SP/brief-grok-<name>.md")" -s "$GSID" --cwd "$WORKDIR" $GROK_MODEL_ARGS \
   --sandbox read-only \
   --reasoning-effort "${GROK_EFFORT:-high}" \
-  --output-format json --max-turns 15 > "$SP/grok.json" & p=$!
+  --output-format json --max-turns <turns> > "$SP/grok-<name>.json" & p=$!
 ( sleep 1500; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
-python3 "$SP/grok_json.py" "$SP/grok.json" "$SP/arch-schema.json" > "$SP/grok-answer.json" || echo "grok: salvage with --resume $GSID"
+python3 "$SP/grok_json.py" "$SP/grok-<name>.json" "<schema>" > "$SP/grok-<name>-answer.json" || echo "grok: salvage with --resume $GSID"
 ```
 
 ```bash
-# gemini — no --cwd, so run from the repo. --mode plan is the read-only
+# gemini — no --cwd, so run from $WORKDIR. --mode plan is the read-only
 # enforcement; the access note (Step 2) goes in front of the shared brief.
 # Bare model slug + --effort. Real object lands at .structured_output.
 # $GEMINI_MODEL and $GEMINI_EFFORT stand for the resolved slug and level: write
 # them into the command literally — shell state does not survive between Bash
 # calls, and an unset variable must not quietly become a different model.
-(cd "$REPO" && agy -p "$(cat "$SP/gemini-access.txt" "$SP/brief.md")" \
+(cd "$WORKDIR" && agy -p "$(cat "$SP/gemini-access.txt" "<brief>")" \
   --model "$GEMINI_MODEL" --effort "$GEMINI_EFFORT" \
-  --mode plan --json-schema "$SP/arch-schema.json" \
-  --output-format json --print-timeout 15m > "$SP/gemini.json")
+  --mode plan --json-schema "<schema>" \
+  --output-format json --print-timeout 15m > "$SP/gemini-<name>.json")
 ```
 
 ```text
@@ -359,23 +337,31 @@ with the Bash seats above):
                                  clamped to low…max (the Agent tool takes
                                  nothing else; a config "ultra" becomes max,
                                  "none"/"minimal" become low — note the clamp)
-  prompt: <the literal text of $SP/brief.md>
-          + the schema from $SP/arch-schema.json
-          + "Change nothing in the repository. Write your answer, a single
-             JSON object matching the schema, to $SP/claude-out/claude.json,
-             and also return it as your final message. Do not list or read
-             anything else under $SP: other seats' work is there, and your
-             position must be your own."
+  prompt: <the literal text of <brief>>
+          + the schema from <schema>
+          + "Change nothing in the repository. Read only inside $WORKDIR.
+             Write your answer, a single JSON object matching the schema, to
+             $SP/claude-out/claude-<name>.json, and also return it as your
+             final message. Do not list or read anything else under $SP:
+             other seats' work is there, and your position must be your own."
 
 The seat has this session's file tools and $SP holds the other seats' raw,
 un-anonymized output, so that last line is the only thing keeping its answer
 independent — the same kind of hold as "change nothing". Never name another
 seat's file to it.
 
+A brief too large to paste (a brainstorm cross-pollination pool ran to about
+50 KB) goes by file instead: clear the directory first (rm -rf "$SP/claude-in"
+&& mkdir -p "$SP/claude-in"), put it in $SP/claude-in/, add "Read
+$SP/claude-in/<file> in full before anything else; it is your whole task" to
+the prompt (the one file under $SP outside $WORKDIR the seat may read), and
+tell the seat to return "EMPTY BRIEF" in every string field if that file is
+missing or empty. Treat an "EMPTY BRIEF" answer as a re-launch.
+
 Before launching, clear the stage's output file so an earlier run's answer
 can never pass for this one ($SP survives across councils in a session):
 
-  mkdir -p "$SP/claude-out" && rm -f "$SP/claude-out/claude.json"
+  mkdir -p "$SP/claude-out" && rm -f "$SP/claude-out/claude-<name>.json"
 
 Read the brief and paste its text into the prompt. Assert it is non-empty
 before launching: a seat handed an empty brief burns a full run refusing to
@@ -385,17 +371,17 @@ re-launch, not as a position.
 When the agent finishes, validate the file, never the notification (task
 notifications truncate long results):
 
-  python3 "$SP/grok_json.py" "$SP/claude-out/claude.json" "$SP/arch-schema.json" > "$SP/claude-answer.json"
+  python3 "$SP/grok_json.py" "$SP/claude-out/claude-<name>.json" "<schema>" > "$SP/claude-<name>-answer.json"
 
 On failure, SendMessage the same agent id once with the parser's error and ask
 it to rewrite the file; it keeps its context, so this costs one short turn.
 Still failing → report the seat as degraded, like any other seat.
 
-Every Claude seat call — fan-out, rebuttal, refutation — goes this way, with
-that stage's effort and schema and its own output file under $SP/claude-out
-(claude-rebuttal.json, claude-refute-<n>.json), cleared before launch. A
-rebuttal agent gets the other positions only as the anonymized text in its
-prompt. Rebuttal and refutation are fresh agents, like the
+Every Claude seat call — fan-out, rebuttal, cross-pollination, refutation —
+goes this way, with that stage's effort and schema and its own output file
+under $SP/claude-out (claude-rebuttal.json, claude-cp.json,
+claude-refute-<n>.json), cleared before launch. A second-round agent gets the
+other seats' answers only as the anonymized text in its prompt or brief file. Rebuttal and refutation are fresh agents, like the
 other seats' fresh sessions, not a SendMessage to the fan-out agent.
 
 If this session's Agent tool has no effort parameter (older Claude Code),
@@ -405,164 +391,19 @@ in the roster so the asymmetry is on the record.
 
 `model` is the resolved Claude alias, written in literally, never the session model.
 
-**You do not hold a position yourself.** You are the chair. Claude's argument comes from the subagent, on the record with a declared model and effort exactly like the other seats. If you both argue a position and judge the outcome, you are scoring your own case — and synthesis is precisely where a thumb on the scale does the most damage.
+**You do not hold a position yourself.** You are the chair. Claude's argument comes from the subagent, on the record with a declared model and effort exactly like the other seats. If you both argue a position and judge the outcome, you are scoring your own case — and synthesis is precisely where a thumb on the scale does the most damage. This holds in every mode.
 
-### 2d. Rebuttal round (skip with `--solo`)
+## Step 3 — Run the mode
 
-Give every provider all *other* positions, anonymized as "Model A / Model B" — labels invite deference to brand rather than argument. Include the provider's own prior position for reference (a fresh session does not remember it).
+Each mode's brief, schemas, rounds and synthesis live in their own file. **Read the whole file before writing any brief**, and do not run a mode from memory of an earlier run:
 
-Ask for exactly: which position is strongest and why · which is weakest and why · what did everyone miss · does seeing these change your own position (yes/no + what).
+| Mode | File | For |
+|---|---|---|
+| `architect` | `${CLAUDE_PLUGIN_ROOT}/skills/council/modes/architect.md` | engineering design questions where the code is the evidence |
+| `brainstorm` | `${CLAUDE_PLUGIN_ROOT}/skills/council/modes/brainstorm.md` | product, design and business questions, and technical choices that may be premature; seats are pushed to question the question |
+| `review` | `${CLAUDE_PLUGIN_ROOT}/skills/council/modes/review.md` | the current diff |
 
-Rebuttal uses the **rebuttal-row** efforts and this schema (`$SP/rebuttal-schema.json`). The Grok seat runs it the Grok-seats way, schema in the prompt and no `--json-schema`, with a fresh `-s` session:
-
-```json
-{"type":"object","properties":{
-  "strongest":{"type":"string"},
-  "weakest":{"type":"string"},
-  "missed":{"type":"string"},
-  "position_changed":{"type":"boolean"},
-  "revised_position":{"type":"string"}
-},"required":["strongest","weakest","missed","position_changed","revised_position"],
-"additionalProperties":false}
-```
-
-Every field is `required` because strict structured output rejects optional properties — `revised_position` is `""` when `position_changed` is false.
-
-Position changes are the single most informative output. A model that revises under argument was reasoning; one that never budges was pattern-matching.
-
-### 2e. Synthesize
-
-```text
-CONSENSUS n/N — <the agreed position>
-CONTESTED — <topic>
-  codex   <position>  (assumed: <key_assumption>)
-  grok    <position>  (assumed: <key_assumption>)
-  gemini  <position>  (assumed: <key_assumption>)
-  claude  <position>  (assumed: <key_assumption>)
-  → resolves to a disagreement about <the actual root question>
-CHANGED POSITION — <who moved, after what argument>
-MY CALL — <your judgment, with the failure case that decides it>
-```
-
-You are the validation layer and the chair, not a vote counter and not a competitor. If every member agrees and they are all wrong, say so — with evidence from the code. Majority is not correctness. When seats disagree on a checkable fact, **check it yourself** before synthesizing — the chair's authority comes from having read the source and holding no position it needs to win.
-
-## Mode: review
-
-### 3a. Schema
-
-`$SP/find-schema.json`:
-
-```json
-{"type":"object","properties":{"findings":{"type":"array","items":{
-  "type":"object","properties":{
-    "file":{"type":"string"},
-    "line":{"type":"integer"},
-    "severity":{"type":"string","enum":["critical","high","medium","low"]},
-    "category":{"type":"string"},
-    "claim":{"type":"string"},
-    "failure_scenario":{"type":"string"},
-    "confidence":{"type":"string","enum":["high","medium","low"]}
-  },"required":["file","line","severity","category","claim","failure_scenario","confidence"],
-  "additionalProperties":false}}},
-"required":["findings"],"additionalProperties":false}
-```
-
-`failure_scenario` (concrete inputs → wrong output) is mandatory because it is the field a refuter can actually attack. "This is fragile" cannot be refuted; "if `items` is empty this throws" can be checked in ten seconds.
-
-### 3b. Fan out — each in its native idiom
-
-```bash
-# codex — plain `exec`, never `exec review`: that subcommand rejects -C, refuses
-# --base alongside a prompt, and ignores --output-schema (it answers in prose).
-codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS \
-  -c model_reasoning_effort="${EFFORT:-xhigh}" \
-  --output-schema "$SP/find-schema.json" -o "$SP/codex-find.json" \
-  < "$SP/review-brief.md"
-```
-
-The diff target belongs in the brief, not in flags: *"Review the uncommitted changes (`git diff HEAD`)"*, or `git diff main...HEAD` when the user named a base. Append the schema to the brief too — a seat that loses the flag still answers in shape.
-
-```bash
-# grok — reads the diff itself, read-only sandbox. No --json-schema: the
-# review brief already carries the schema; append the last-message instruction
-# ("Grok seats" above) as brief-grok-review.md. Parse, then salvage on failure.
-# Run this block with run_in_background: it can outlast a foreground Bash call.
-GSID=$(python3 -c "import uuid;print(uuid.uuid4())"); echo "$GSID" > "$SP/grok-find.sid"; echo "grok session $GSID"
-grok -p "$(cat "$SP/brief-grok-review.md")" -s "$GSID" \
-  --cwd "$REPO" $GROK_MODEL_ARGS --sandbox read-only \
-  --reasoning-effort "${GROK_EFFORT:-high}" \
-  --output-format json --max-turns 20 > "$SP/grok-find.json" & p=$!
-( sleep 1500; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
-python3 "$SP/grok_json.py" "$SP/grok-find.json" "$SP/find-schema.json" > "$SP/grok-findings.json" || echo "grok: salvage with --resume $GSID"
-```
-
-```bash
-# gemini — plan mode has no shell, so it cannot run git diff: hand it the diff
-# as a file. A dedicated input dir keeps the other seats' outputs out of reach.
-# The diff comes from a throwaway index so untracked files are in it — the seat
-# has no shell to discover them — and an empty diff stops the launch.
-mkdir -p "$SP/gemini-in" && cp "$(git -C "$REPO" rev-parse --path-format=absolute --git-path index)" "$SP/review-index"
-GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" add -A && GIT_INDEX_FILE="$SP/review-index" git -C "$REPO" diff --cached HEAD > "$SP/gemini-in/review.diff"
-[ -s "$SP/gemini-in/review.diff" ] && (cd "$REPO" && agy -p "$(cat "$SP/gemini-access.txt") Review the change in $SP/gemini-in/review.diff against this repository: read the diff, then the files it touches. Report findings matching the schema. failure_scenario must be concrete." \
-  --model "$GEMINI_MODEL" --effort "$GEMINI_EFFORT" \
-  --mode plan --add-dir "$SP/gemini-in" --json-schema "$SP/find-schema.json" \
-  --output-format json --print-timeout 15m > "$SP/gemini-find.json")
-```
-
-Write the same change the other seats were pointed at (`git diff main...HEAD` when the user named a base, with no throwaway index needed). An empty `review.diff` is a chair error to fix before launch, not a seat with no findings.
-
-```text
-Claude's seat — the Agent tool, same rules as architect mode:
-  mkdir -p "$SP/claude-out" && rm -f "$SP/claude-out/claude-find.json"
-
-  subagent_type: "general-purpose", model: <$CLAUDE_MODEL>, effort: xhigh (clamped)
-  prompt: "Review the change in <REPO> (git diff HEAD, or git diff <base>...HEAD
-           when the user named a base — the same change the other seats got). Read the
-           diff, then the files it touches. Change nothing in the repository.
-           Write your findings, a single JSON object matching this schema, to
-           $SP/claude-out/claude-find.json and also return it as your final
-           message. Do not list or read anything else under $SP."
-          + the schema from $SP/find-schema.json
-
-  python3 "$SP/grok_json.py" "$SP/claude-out/claude-find.json" "$SP/find-schema.json" > "$SP/claude-findings.json"
-```
-
-Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model` and `effort` explicit, the resolved alias, never the session model.
-
-### 3c. Normalize and dedupe
-
-Merge on `file` + `line` proximity (±3) + semantic overlap of `claim`. Track which providers reported each finding — **independent co-discovery by different model families is the strongest signal available.** A bug found by two different families separately is far more likely real than one found twice by variants of the same family.
-
-### 3d. Refutation round (`--deep`)
-
-Not a debate. Each finding goes to a **different** provider than the one that raised it:
-
-> "Here is a claimed defect: `<claim>` / `<failure_scenario>` at `<file>:<line>`. Read the code and try to REFUTE it. Is the scenario actually reachable? Does existing validation prevent it? Default to `refuted: true` when uncertain."
-
-Every refuter answers in this schema (`$SP/refute-schema.json`), passed the way that provider takes a schema:
-
-```json
-{"type":"object","properties":{
-  "refuted":{"type":"boolean"},
-  "reasoning":{"type":"string"}
-},"required":["refuted","reasoning"],"additionalProperties":false}
-```
-
-A refutation that lands on Grok runs the Grok-seats way too, parsed against `$SP/refute-schema.json`: it has to read code, and a schema'd run would answer without reading.
-
-Defaulting to refuted is deliberate — AI review's dominant failure mode is confident false positives, so the burden of proof sits with the finding.
-
-**Bound the cost.** Refute only `critical` and `high`. State what was skipped:
-`Refuted 6 of 14 findings (critical+high only); 8 medium/low reported unverified.`
-Never silently truncate — silent caps read as "we checked everything."
-
-### 3e. Report
-
-Rank: co-discovered + survived refutation → single-source + survived → refuted (listed separately, briefly).
-
-You have the final say. If a finding survived every model but you can read the code and see it is wrong, kill it and explain. Three models agreeing is not evidence; the code is evidence.
-
-**Keep the process out of the deliverable.** The roster, the degraded seats, and the retry story belong in the chat with the user — never in a PR description, commit message, or review comment. When the user does want provenance in a shipped artifact, name the models and nothing else.
+A request with no mode named: a diff to look at is `review`; a question about how to build something in this codebase is `architect`; anything about users, product, design, market, pricing or priorities is `brainstorm`. When it could be either architect or brainstorm, ask the user which one. The two modes give different deliverables: one position defended against the code, or options with the requirements they depend on.
 
 ## Cost
 
@@ -574,12 +415,15 @@ Full roster is 4 seats — codex, grok, gemini, claude. Sessions per run:
 |---|---|
 | `architect --solo` | 4 |
 | `architect` | 8 (4 fan-out + 4 rebuttal) |
+| `brainstorm --solo` | 4 |
+| `brainstorm` | 8 (4 fan-out + 4 cross-pollination) |
 | `review` | 4 |
 | `review --deep` | 4 + one per critical/high finding |
 
 - `--deep` is the expensive path — never make it the default
 - **Cap every seat.** Grok takes `--max-turns` plus the same-shell watchdog. Grok writes its envelope only when the run ends, so a killed seat leaves an empty file, and the `--resume` salvage is the only way to get its findings; wrap codex in `timeout 900`; gemini takes `--print-timeout` (a timeout returns partial output); give the Claude seat an explicit turn budget in its brief plus a wall-clock watchdog. An uncapped seat can run for hours and return nothing, turning a four-seat council into one.
 - **Say how long it will take.** A seat with repo access runs for minutes, not seconds, and a full architect run with the rebuttal round can take half an hour. Quote that up front — half an hour is a different product from "a couple of minutes".
+- Brainstorm without `--repo` skips repository exploration, so expect it to finish sooner than architect. It has not been timed: give your own estimate and say it is one.
 - Announce before an expensive fan-out: *"4 seats, repo access, ~30 min, 8 sessions. Go?"*
 - **Report what it cost.** Grok's envelope carries `total_cost_usd` and `usage`, codex reports tokens, gemini reports tokens and — on a subscription login — draws down a plan quota: run `agy usage` before and after and report the change in the five-hour and weekly meters. Add one spend line to the synthesis for a metered run, and write "cost not reported" rather than implying it was free.
 - Narrow with `--only` or `--effort medium` when the question doesn't warrant full depth
@@ -595,7 +439,7 @@ Providers fail independently and that is fine. A dead provider is a smaller coun
 - Genuine auth errors (`invalid_grant: Refresh token has been revoked`) can be triggered by token rotation racing a parallel fan-out → re-run `grok login`
 - **Gemini: exit 0 is not success.** A seat that hit the permission wall exits 0 with `status: "SUCCESS"` and an empty `response`; check for a non-empty `.structured_output` and an absent `.denied_actions`. Denied → the seat reached for a shell despite the access note: report it degraded, re-launch once at most.
 - **Gemini quota.** Subscription logins meter Gemini models on a five-hour window under a weekly cap (`agy usage`). An exhausted meter is an out-of-quota seat with a reset time, not an auth problem. AI credits are off unless the user enabled them in their own settings — never switch them on to finish a run.
-- **Schema-valid is not evidence of work.** A seat can return well-formed JSON without ever opening the repo. On Grok, a `--json-schema` call does exactly that most of the time, which is why seats never pass it (see "Grok seats"). No `file:line` citation, or a single-turn finish, means it did not read your code — mark it degraded and say which.
+- **Schema-valid is not evidence of work.** A seat can return well-formed JSON without ever opening the repo. On Grok, a `--json-schema` call does exactly that most of the time, which is why seats never pass it (see "Grok seats"). No `file:line` citation, or a single-turn finish, means it did not read your code — mark it degraded and say which. Brainstorm without `--repo` has no code to cite; its mode file gives that run's evidence gate.
 - Timeout → report partial council; do not silently drop a member. A late seat that lands after you called it dead reopens the synthesis; never publish a verdict a background seat is still contradicting
 
 Never invent a provider's opinion. If a provider did not answer, it has no position — say that.
