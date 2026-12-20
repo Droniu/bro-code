@@ -6,6 +6,24 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.3.4 — 2026-12-20
+
+#### Fixed
+
+- Grok seats no longer pass `--json-schema`. Grok applies the schema to
+  every agent message and ends the run at the first one without a tool call,
+  so a schema'd seat usually answered (empty, placeholder, or invented
+  findings) without reading the repository. That happened in 19 of 19 test
+  runs on grok 0.2.103 and 1.0.116. The schema now goes in the prompt, the
+  chair parses the last matching JSON object from the reply, and a one-turn
+  `--resume --json-schema` call salvages a seat that was cut short.
+- Grok seats get `-s <uuid>` and a same-shell wall-clock watchdog, so a
+  timed-out seat can still be resumed for its findings instead of leaving an
+  empty file.
+- The envelope notes cover grok 1.x: the reply is at `.result`, the stop
+  reason is `end_turn`, and a run that hits `--max-turns` reports
+  `max_turn_requests`.
+
 ### 0.3.3 — 2026-12-19
 
 #### Fixed
@@ -130,6 +148,16 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.2.2 — 2026-12-20
+
+#### Fixed
+
+- The grok stop-reason checks accept grok 1.x's `end_turn` alongside
+  0.2.x's `EndTurn`, so a successful grok consult is no longer read as failed.
+- The `default` / `dontAsk` row now runs grok with `--sandbox read-only`. On
+  grok 1.0.116 a headless `--permission-mode default` run wrote a file in its
+  working directory without asking. The sandbox blocks that.
 
 ### 0.2.1 — 2026-12-19
 

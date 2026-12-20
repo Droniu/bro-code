@@ -67,7 +67,7 @@ A mid-session Shift+Tab switch (other than into plan mode) is invisible to all o
 | Mode | codex flags | grok flags | gemini flags | claude |
 |---|---|---|---|---|
 | `plan` | `-s read-only` | `--permission-mode default --sandbox read-only` | `--mode plan` | inherits |
-| `default`, `dontAsk` | `-s read-only` | `--permission-mode default` | `--mode plan` | inherits |
+| `default`, `dontAsk` | `-s read-only` | `--permission-mode default --sandbox read-only` | `--mode plan` | inherits |
 | `acceptEdits` | `-s workspace-write` | `--permission-mode default --allow Edit --allow Write --sandbox workspace` | `--mode accept-edits` | inherits |
 | `auto` | `--approve-for-me -c sandbox_workspace_write.network_access=true` | `--permission-mode bypassPermissions --sandbox workspace` | `--mode auto --sandbox` | inherits |
 | `bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--permission-mode bypassPermissions` | `--dangerously-skip-permissions` | inherits |
@@ -77,7 +77,7 @@ Verified 2026-09-10 against codex-cli 0.153.2, grok 0.2.103, Claude Code 2.1.267
 - A headless consultant has nobody to ask. Where this session would prompt the user, the consultant is denied — never silently upgraded. Codex can't split edits from commands, so `acceptEdits` confines both to the workspace with no network.
 - Codex `workspace-write` blocks network unless `network_access=true`.
 - Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; `plan`, `acceptEdits`, and `auto` are accepted and ignored, so those rows are rebuilt from allow rules plus a kernel sandbox profile.
-- Grok headless **ends the whole run** when a call needs approval (`stopReason: "Cancelled"`) — observed, although grok's docs say the call is reported back to the model. Report "stopped at the permission wall", offer a `--mode`, don't retry silently.
+- Grok headless with `--permission-mode default` is **not** a read-only consultant on grok 1.x. On 1.0.116 (verified 2026-12-20) a headless `default` run executed `touch` in its working directory without asking, even with a project `.claude/settings.json` setting `defaultMode: "default"`. That contradicts grok's docs, which say a call that needs approval is refused. Grok 0.2.103 ended such a run instead (`stopReason: "Cancelled"`). So the `default`/`dontAsk` row adds `--sandbox read-only`, which did block the same write. If a run stops at a permission wall, report "stopped at the permission wall", offer a `--mode`, and don't retry silently.
 - Grok runs Claude's hooks but feeds them its own payload (`toolName`, `toolInput`). A guard hook that reads Claude's `tool_name` / `tool_input` sees nothing and allows the call, since hooks fail open — don't count on it for a grok consultant that can write.
 - Verified 2026-12-19 against agy 1.6.1: **a Gemini consultant always gets a `--mode`** (or the bypass flag). Run headless with neither, `agy` edits files and runs shell commands unasked — the widest access, reached by leaving a flag out.
 - Gemini `plan` reads and searches files but has no shell and no edits: a shell command is auto-denied and **ends the run** — exit 0, `status: "SUCCESS"`, empty `response`, `denied_actions` naming the tool. `accept-edits` allows file edits and ends the run the same way on a shell command. There is no mode that only prompts, so `default` and `dontAsk` land on `plan`. Plan mode is the CLI honouring its own setting, not a sandbox: allow rules in the user's own `agy` settings and writing MCP tools still apply. Put "plan mode, not sandboxed" in the roster and snapshot the tree for **every** Gemini run, read-only rows included.
@@ -133,7 +133,7 @@ codex exec --json -C "$REPO" -m "$MODEL" -c model_reasoning_effort="$EFFORT" $AC
 
 ```bash
 # grok — drop -m for its default, and --reasoning-effort when effort is n/a.
-# Answer at .text, session id at .sessionId; .stopReason must be "EndTurn"
+# Answer at .text, session id at .sessionId; .stopReason must be "end_turn" (grok 1.x) or "EndTurn" (0.2.x)
 grok --prompt-file "$SP/brief.md" --cwd "$REPO" -m "$MODEL" --reasoning-effort "$EFFORT" $ACCESS \
   --output-format json > "$SP/grok.json" 2> "$SP/grok.err"
 ```
@@ -159,7 +159,7 @@ Data stays with Anthropic. When the model matches this session's, say so: fresh 
 
 ## Step 5 — Report, verify, follow up
 
-1. **Failure first.** Non-zero exit, an empty answer, no `turn.completed` event in codex's JSONL, a grok `stopReason` other than `EndTurn`, or a gemini `status` other than `SUCCESS` → report the consultation as failed or cut short, quoting the relevant stderr lines. CLIs log noise (MCP auth errors and the like) on every run, so stderr alone isn't failure. A gemini run with an empty `response` and a `denied_actions` list exited 0 and still failed: it stopped at the permission wall — say which tool was denied and offer a `--mode`. Never write its answer for it.
+1. **Failure first.** Non-zero exit, an empty answer, no `turn.completed` event in codex's JSONL, a grok `stopReason` other than `end_turn` (grok 1.x; `EndTurn` on 0.2.x), or a gemini `status` other than `SUCCESS` → report the consultation as failed or cut short, quoting the relevant stderr lines. CLIs log noise (MCP auth errors and the like) on every run, so stderr alone isn't failure. A gemini run with an empty `response` and a `denied_actions` list exited 0 and still failed: it stopped at the permission wall — say which tool was denied and offer a `--mode`. Never write its answer for it.
 2. **What it changed** — whenever you snapshotted, failed and cut-short runs included: rerun the `add -A` / `write-tree` line into `$SP/tree.after`, then `git -C "$REPO" diff --stat <before> <after>`. Gitignored paths (build output, generated code) aren't covered. A mismatch with its "Changes made" is itself a finding. Undoing exactly its edits, when the user asks: `git -C "$REPO" diff --binary <after> <before> | git -C "$REPO" apply`.
 3. **Present** it attributed and intact — including where it disagrees with you:
 
