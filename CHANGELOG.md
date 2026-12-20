@@ -6,6 +6,96 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.5.0 — 2026-12-20
+
+#### Added
+
+- `/council brainstorm` for product, design, and business questions, and for
+  technical choices that may be premature for the product's stage. Every
+  seat first goes one level up: which unstated requirements decide the
+  answer and how it changes if they differ, whether another question has to
+  come first, and what another field would do. Then it gives 3–5 options,
+  each with the conditions under which it wins, its riskiest assumption, and
+  the cheapest test. A cross-pollination round (steal, combine, drop) takes
+  the place of rebuttal. The synthesis leads with the requirements, does not
+  rank ideas by how many seats raised them, and marks market and pricing
+  claims unverified until the chair checks them.
+- Brainstorm seats are not pointed at the repository by default. They start
+  in a scratch directory holding only the material the chair wrote into the
+  brief; `--repo` points them at the repository instead. This narrows what
+  they read but is not a read barrier, because read-only sandboxes block
+  writes, not reads, and the skill says so.
+- Brainstorm details, shaped by running the mode on itself:
+  - Intake tells a decision from an exploration ("I want ideas"), which gets
+    ranked composable ideas instead of a forced pick, and flags cheap,
+    reversible decisions where trying beats convening.
+  - The brief carries a Known-facts section of quoted, sourced facts, so
+    seats do not list things the chair already knows as unknowns. Brain
+    and auto-memory notes never go into it.
+  - The worked example comes from a field far from the question, so it
+    teaches going one level up without handing every seat the answer. Seats
+    give 2 to 5 options, unpadded, and every schema field is defined.
+  - Round 2 is a premortem over a pooled, unattributed packet that leaves
+    out each seat's pick, in place of a strongest/drop vote.
+  - The synthesis is capped at one screen and gains PREMORTEM and LATE
+    lines. Afterwards the chair asks the user the one or two unknowns most
+    likely to flip MY CALL and rewrites it locally, with no new sessions.
+  - Agreement among seats counts for checkable claims once the chair
+    verifies them, and not for judgment calls.
+- Architect mode has a `premise` field: one sentence on what must be true
+  for the question to matter now, empty when it plainly does. When seats
+  question the premise, the chair offers a brainstorm rerun.
+- A Claude-seat brief too large to paste into the prompt goes by file under
+  `$SP/claude-in/`, with an empty-brief guard.
+
+#### Fixed
+
+- Smoke tests run in the scratch directory rather than `$REPO`, so the
+  council starts outside a git repository. The Grok salvage resumes in the
+  seat's own working directory, not always in `$REPO`.
+- The Gemini quota meter is recorded before the first seat runs, so the
+  cost line can report the run's draw.
+- Brainstorm seats work in a fresh `mktemp -d` directory outside the
+  council's scratch directory, so they can't read each other's raw answers,
+  and every run starts without a previous run's attachments. Before this,
+  the working directory sat beside every seat's output and was never created
+  or cleared.
+- The Grok salvage takes the schema's full path, matching the seat launcher.
+  Before this it expanded to a path that did not exist.
+- The Gemini working-tree snapshot runs whenever there is a repository. Plan
+  mode can write by absolute path from any working directory.
+- Cross-pollination names its launch values: a per-seat brief file, output
+  name `cp` (round 1 is `bs`), workdir, and Grok turns. Before this a chair
+  could reuse round 1's names and overwrite its answers and Grok session ids.
+
+#### Changed
+
+- The skill is split into one file per mode. SKILL.md keeps what every mode
+  shares: model resolution, smoke tests, sandboxing, output parsing, a
+  generic seat launcher, cost and failure handling. `modes/architect.md`,
+  `modes/brainstorm.md` and `modes/review.md` hold each mode's brief,
+  schemas, rounds and synthesis, and are read only when that mode runs.
+  SKILL.md goes from 557 lines to about 410.
+- Architect seat outputs are now named per mode (`codex-arch.json`, …).
+
+### 0.4.1 — 2026-12-20
+
+#### Changed
+
+- The Claude seat runs as an Agent-tool subagent instead of through the
+  Workflow tool. The Agent tool now takes `effort`, which was the main reason
+  for Workflow, so every Claude seat call passes `model` and `effort`
+  explicitly, with effort clamped to the tool's `low`…`max`. The seat writes
+  its JSON answer to `$SP/claude-out/`, cleared before every launch so a
+  stale answer can't pass, and is told not to read the other seats' files in
+  `$SP`. The chair checks it with the same parser as the Grok seats (now also
+  accepting a bare answer file). One `SendMessage` retry follows a failed
+  check. This
+  removes the workflow-args trap (briefs arriving stringified or empty) and
+  the extra orchestration for a single call.
+- An older Claude Code whose Agent tool has no `effort` still runs the seat,
+  flagged "effort: session default (uncontrolled)" in the roster.
+
 ### 0.4.0 — 2026-12-20
 
 #### Changed
@@ -180,6 +270,14 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.3.1 — 2026-12-20
+
+#### Fixed
+
+- A Claude consult now passes the resolved effort to the Agent tool instead
+  of claiming the tool has no effort parameter and ignoring `--effort`.
+  Config efforts outside `low`…`max` are clamped, and the clamp is noted.
 
 ### 0.3.0 — 2026-12-20
 
