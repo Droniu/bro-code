@@ -6,6 +6,30 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.4.0 — 2026-12-20
+
+#### Changed
+
+- Seat models come from `scripts/resolve_model.py` instead of names written
+  in the skill. Defaults are selectors resolved against each CLI's live
+  catalog: newest `sol` (Codex), newest `grok-<version>` (Grok), newest
+  `neon` (Gemini), the `opus` alias (Claude). Codex no longer inherits the
+  `model` key from `~/.codex/config.toml`, and Grok no longer runs the CLI's
+  marked default, which can lag the newest model.
+- Nicknames resolve against the catalogs, not a table in the skill, so a new
+  model family works the day a CLI lists it.
+- Smoke tests run the model each seat will actually use.
+
+#### Added
+
+- Optional `~/.config/bro-code/models.json` (or `$BRO_CODE_MODELS`) sets a
+  model and/or fan-out effort per provider.
+- `/council defaults` shows each seat's effective model, effort and source.
+  Asking in plain words ("make astra the default for codex") saves it
+  through the resolver's `--set`/`--unset`, which refuse models the catalog
+  lacks. The first roster of a session points at `/council defaults` while
+  any seat runs a built-in default. The skill now has an `argument-hint`.
+
 ### 0.3.4 — 2026-12-20
 
 #### Fixed
@@ -156,6 +180,20 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.3.0 — 2026-12-20
+
+#### Changed
+
+- The consultant's model comes from `scripts/resolve_model.py`, shared with
+  council: same defaults, nickname lookup against live catalogs, and the same
+  optional `~/.config/bro-code/models.json`. A config `effort` sits between
+  `--effort` and the session's effort.
+- Usage and roster examples use placeholders instead of model slugs.
+
+#### Added
+
+- `/consult defaults` and plain-word default changes, same as council's.
 
 ### 0.2.2 — 2026-12-20
 

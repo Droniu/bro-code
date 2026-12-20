@@ -1,6 +1,7 @@
 ---
 name: council
-description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a Claude subagent seat bound by its brief in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead.
+description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a Claude subagent seat bound by its brief in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead. Also use to show or change which models and efforts the council seats use by default ("make astra the council's codex", "council defaults").
+argument-hint: "architect <question> [--solo] | review [--deep] [--base <branch>] | defaults"
 ---
 
 # Council
@@ -15,24 +16,28 @@ Claude Code chairs. Every model — including Claude — argues from a seat with
 /council review                      review current diff, all providers
 /council review --deep               + cross-model refutation of findings
 /council review --base main          review against a base branch
+/council defaults                    show / change default seat models and effort
 ```
 
-Flags: `--only codex,claude` select seats — the chair always remains; omitting `claude` from the list drops Claude's seat too · `--model <m>` override the Codex model · `--claude-model <opus|sonnet|haiku>` override the Claude seat model (default `opus`) · `--grok-model <slug>` pin the Grok seat model (default: the CLI's own default) · `--gemini-model <slug>` pin the Gemini seat model (default `gemini-4-neon`) · `--effort <low|medium|high|xhigh|max>` override fan-out effort (clamped per provider).
+Flags: `--only codex,claude` select seats — the chair always remains; omitting `claude` from the list drops Claude's seat too · `--model <m>` override the Codex model · `--claude-model <alias>` override the Claude seat model · `--grok-model <m>` override the Grok seat model · `--gemini-model <m>` override the Gemini seat model · `--effort <low|medium|high|xhigh|max>` override fan-out effort (clamped per provider). Each `<m>` is an exact slug, a family nickname, or `latest:<family>`; with no flag the seat gets its default from the resolver (see Models and reasoning effort).
 
 When the Claude seat runs the **same model as the chair**, say so in the roster — a sibling instance holds no stake in the outcome, but the chair reasons the way its sibling argues; weigh agreement among the other families (codex, grok, gemini) a notch higher that run.
 
-**Users name seats by model nickname**, not by provider — "drop grok, just fable and astra". Resolve nicknames before anything else:
+**Users name seats by model nickname**, not by provider ("drop grok, just <claude nickname> and <codex nickname>"). The resolver (Step 1) maps each nickname to its provider and newest slug from the providers' own catalogs, so new model families work without a skill update. Pass the nickname as the user said it; it turns spaces into dashes itself.
 
-| The user says | Seat | Resolve against |
-|---|---|---|
-| `opus`, `sonnet`, `haiku`, `fable` | claude | the `--claude-model` value |
-| `astra`, `sol`, `terra`, `luna`, `gpt-*`, `codex` | codex | `.models[].slug` in `~/.codex/models_cache.json` (`gpt-6 astra` → `gpt-6-astra`) |
-| `grok*` | grok | `grok models` |
-| `neon`, `carbon`, `hydrogen`, `helium`, `gemini*` | gemini | `agy models`, effort suffix stripped (`gemini-4-neon-high` → `gemini-4-neon`); `neon` is `gemini-4-neon`, never an orchestrator slug |
-
-A nickname you cannot resolve is a question for the user, never a silent substitution into somebody else's default.
+A nickname the resolver cannot place, or places at several providers, is a question for the user, never a silent substitution into somebody else's default.
 
 **One model is not a council — that is `/consult`.** A single named model with your session's access and no rebuttal round is the lighter tool; reach for the council when you want cross-family disagreement.
+
+## Saved defaults
+
+Users find this from the command itself, not the README, so the skill does the explaining.
+
+**`/council defaults`** (or "which models does /council use?"): write the catalogs as in Step 1, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --show --catalog …`, and print one table: provider · model · effort · source. Close with one line: *change one by saying "make <nickname> the default for <provider>" or "set <provider> effort to <level>"; "reset <provider>" goes back to the built-in default.*
+
+**Changing a default**, whether through `/council defaults` or in plain words ("always use <nickname> for codex", "default grok effort low", "reset gemini"): run `--set <provider>=<model as said>`, `--set <provider>.effort=<level>` or `--unset <provider>` with the same `--catalog` flags, then print the table `--show` returns. This is the only way the skill writes the config file; never hand-edit it. A model the catalog lacks is refused with exit 2: show the candidates and ask. A model the user names for a single run is not a default: never save one unprompted. A saved nickname tracks its newest version (`latest:<family>`); an exact slug stays pinned. Say which one they got.
+
+**Roster hint**: when any seat's `source` is `built-in default`, end the session's first roster line with `· defaults: /council defaults to change`. Once per session, not on every run.
 
 ## Prerequisites, cost, and data exposure
 
@@ -44,16 +49,18 @@ A nickname you cannot resolve is a question for the user, never a silent substit
 ## Models and reasoning effort
 
 **Always state the roster with model and effort before running**, so the user knows what they paid for:
-`Council: codex <model> @xhigh · grok <model> @high · gemini <model> @xhigh · claude opus @xhigh — chaired by claude (no seat)`
+`Council: codex <model> @xhigh · grok <model> @high · gemini <model> @xhigh · claude <alias> @xhigh — chaired by claude (no seat)` (add "models: config" when any seat came from the user's config file)
 
-Discover capabilities instead of assuming them:
+**Every seat's model comes from `${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py`**, never from a name written in this skill. Precedence, first match wins: the seat's flag (`--model`, `--grok-model`, …) → the user's config (`~/.config/bro-code/models.json`, or `$BRO_CODE_MODELS`) → the built-in defaults, which are selectors resolved against the live catalogs: newest `sol` for codex, newest unsuffixed `grok-<version>` for grok, newest `neon` for gemini, the `opus` alias for claude. Step 1 runs it. Per seat it returns `model`, the `efforts` the catalog lists for that model (`null` = unknown), and `source`. A config entry can also set `effort`, which replaces that seat's fan-out level in the table below (rebuttal stays one notch under it; `--effort` beats both). An `error` entry means that seat is off the roster with that reason, or a question for the user when the user named the model. Never fall back to a default.
 
-- **Codex model**: read the `model` key from `~/.codex/config.toml` if the file exists; otherwise omit `-m` and let the CLI use its default. Report whichever applies in the roster.
-- **Grok model**: `grok models` prints the catalog and marks the default; pin one with `-m <slug>`. Confirm the served model post-hoc from `.modelUsage` in the response envelope and report that.
-- **Gemini model**: default `gemini-4-neon`, overridden only by `--gemini-model`. `agy models` lists one slug per effort level (`gemini-4-neon-low` … `gemini-4-neon-xhigh`); pass the **bare** slug plus `--effort` — a suffixed slug combined with `--effort` is rejected as a conflict. Slugs listed with no effort suffix (`gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`) take no effort at all — `--effort` is rejected as unsupported, so drop the flag and put "effort: n/a" in the roster; seat one only when the user names it. The catalog follows the signed-in plan: when it lists no slug for the requested model, say so and ask — never substitute. `agy` also serves Claude models; a Claude slug in this seat is a second Claude seat, not another family — refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
-- **Claude seat**: default `opus`, overridden only by `--claude-model`. **Never let the seat inherit the session model.** Workflow's `agent()` defaults to the main-loop model when `model:` is omitted — pass `model:` explicitly on every seat call, both modes. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
+What the resolver cannot know:
 
-**Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, gemini per model (`gemini-4-neon`: `low…xhigh`), claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster (`agy` rejects it up front and lists the levels the model does take). **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
+- **Codex**: it reads `~/.codex/models_cache.json`, hidden models excluded. With no cache it returns an error: seat codex without `-m` and say "codex: CLI default (no model catalog)" in the roster. The user's `~/.codex/config.toml` `model` is their direct-use default; the seat passes `-m` and does not read it.
+- **Grok**: confirm the served model post-hoc from `.modelUsage` in the response envelope and report that.
+- **Gemini**: pass the **bare** slug plus `--effort`. A suffixed slug the user copied from `agy models` resolves to its bare slug with `slug_effort` set: use that as the seat's fan-out effort unless `--effort` was given. A suffixed slug combined with `--effort` is rejected as a conflict. A model with `efforts: null` (orchestrator slugs) rejects `--effort` altogether: drop the flag and put "effort: n/a" in the roster, and seat one only when the user names it. The catalog follows the signed-in plan, so a model it lacks is an error, never a substitution. `agy` also serves Claude models, but the resolver never returns one for gemini; a Claude slug the user forces into this seat is a second Claude seat, not another family, so refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
+- **Claude seat**: the resolver returns an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: put it in the roster. **Never let the seat inherit the session model.** Workflow's `agent()` defaults to the main-loop model when `model:` is omitted — pass `model:` explicitly on every seat call, both modes. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
+
+**Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, gemini per model (the resolver's `efforts`), claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster (`agy` rejects it up front and lists the levels the model does take). **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
 
 | Stage | Codex | Grok | Gemini | Claude |
 |---|---|---|---|---|
@@ -75,26 +82,38 @@ command -v codex; command -v grok; command -v agy
 
 `$SP` and `$REPO` stand for those two concrete paths in every block of this skill. Shell state does not survive between Bash calls, so write them into each command literally — an unset `$REPO` hands a seat an empty path.
 
+Resolve every seat's model before smoking it. Write the catalogs of the installed CLIs (skip the line for a CLI that is missing), then resolve. `grok models` runs in this shell, by name, for the same shell-function reason as the grok smoke test below:
+
 ```bash
-timeout 90 codex exec --ephemeral -s read-only -C "$REPO" -c model_reasoning_effort=low \
+grok models > "$SP/catalog-grok.txt"; agy models > "$SP/catalog-gemini.txt"
+```
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --all --catalog grok="$SP/catalog-grok.txt" --catalog gemini="$SP/catalog-gemini.txt"
+```
+
+Drop a `--catalog` for a CLI you skipped. When the user named a seat's model (a flag or a nickname), resolve that seat on its own instead: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --provider <seat> --catalog … "<what they said>"`. Below, `$CODEX_MODEL`, `$GROK_MODEL`, `$GEMINI_MODEL` and `$CLAUDE_MODEL` stand for the resolved `model` values, written in literally like `$SP`. `$CODEX_MODEL_ARGS` is `-m "$CODEX_MODEL"`, or empty when codex came back with "no codex catalog" (roster: "CLI default (no model catalog)"). `$SMOKE_EFFORT` is the first, cheapest entry of that seat's `efforts`; when `efforts` is `null`, leave the effort flag out of its smoke call.
+
+```bash
+timeout 90 codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS -c model_reasoning_effort="$SMOKE_EFFORT" \
   -o "$SP/smoke-codex.txt" < /dev/null "Reply with exactly: OK"; echo "codex exit=$?"; cat "$SP/smoke-codex.txt"
 ```
 
 No `timeout` here: it is an external program, so `timeout 90 grok` runs the `grok` binary on PATH and skips a `grok` shell function that injects the API key or `GROK_HOME`. The seat then fails "Not signed in" on every council while direct `grok` calls work. The watchdog below stays in the current shell, so the function still applies; the decision is the parsed `OK`, not the exit code.
 
 ```bash
-grok -p "Reply with exactly: OK" --cwd "$REPO" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
+grok -p "Reply with exactly: OK" --cwd "$REPO" -m "$GROK_MODEL" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
 ( sleep 90; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('stopReason'),'|',(d.get('text') or d.get('message') or '')[:120])"
 ```
 
 ```bash
-(cd "$SP" && timeout 90 agy -p "Reply with exactly: OK" --model gemini-4-neon --effort low --mode plan \
+(cd "$SP" && timeout 90 agy -p "Reply with exactly: OK" --model "$GEMINI_MODEL" --effort "$SMOKE_EFFORT" --mode plan \
   --output-format json > "$SP/smoke-gemini.json"); echo "gemini exit=$?"
 python3 -c "import json;d=json.load(open('$SP/smoke-gemini.json'));print(d.get('status'),'|',(d.get('response') or d.get('error') or '')[:120])"
 ```
 
-Smoke the model the seat will run (`--gemini-model` when given): a plan without that model fails here, not mid-council. `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
+Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
 
 A seat that does not come back `OK` **is not on the roster**. Name it and its reason in one line and convene without it. Two seats announced honestly beat four announced and two retracted mid-run.
 
@@ -291,8 +310,8 @@ That last line matters: if a provider's global config (`~/.codex/AGENTS.md`, gro
 ### 2c. Fan out — parallel, one message, multiple Bash calls
 
 ```bash
-# codex — repo access. $CODEX_MODEL_ARGS is "-m <model>" when ~/.codex/config.toml
-# defines one, else empty (CLI default).
+# codex — repo access. $CODEX_MODEL_ARGS is "-m <resolved model>", or empty
+# only when the resolver found no codex catalog (roster: "CLI default").
 codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS \
   -c model_reasoning_effort="${EFFORT:-xhigh}" \
   --output-schema "$SP/arch-schema.json" -o "$SP/codex.json" \
@@ -300,8 +319,8 @@ codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS \
 ```
 
 ```bash
-# grok — repo access, read-only sandbox. $GROK_MODEL_ARGS is "-m <slug>" when a
-# model is pinned, else empty. Drop --reasoning-effort when effort is n/a.
+# grok — repo access, read-only sandbox. $GROK_MODEL_ARGS is "-m <resolved model>".
+# Drop --reasoning-effort when effort is n/a.
 # No --json-schema: brief-grok.md is the brief plus the schema and the
 # last-message instruction ("Grok seats" above). Parse, then salvage on failure.
 # Run this block with run_in_background: it can outlast a foreground Bash call.
@@ -331,7 +350,7 @@ python3 "$SP/grok_json.py" "$SP/grok.json" "$SP/arch-schema.json" > "$SP/grok-an
 Claude's seat — spawn via the Workflow tool when available: agent() declares both
 model and effort, and its schema option returns a validated object:
 
-  agent(<the literal text of $SP/brief.md>, {model: 'opus', effort: 'xhigh', schema: <arch-schema>})
+  agent(<the literal text of $SP/brief.md>, {model: '<$CLAUDE_MODEL>', effort: 'xhigh', schema: <arch-schema>})
 
 Read the brief and inline its text when you author the script. NEVER pass it
 through workflow args: they can arrive JSON-stringified or empty, and a seat
@@ -349,7 +368,7 @@ parameter — flag the seat as "effort: session default (uncontrolled)" in the
 roster so the asymmetry is on the record.
 ```
 
-The user invoking `/council` is the explicit opt-in that Workflow orchestration requires. `model: 'opus'` is literal, not a placeholder for the session model.
+The user invoking `/council` is the explicit opt-in that Workflow orchestration requires. `model:` is the resolved Claude alias, written in literally, never the session model.
 
 **You do not hold a position yourself.** You are the chair. Claude's argument comes from the subagent, on the record with a declared model and effort exactly like the other seats. If you both argue a position and judge the outcome, you are scoring your own case — and synthesis is precisely where a thumb on the scale does the most damage.
 
@@ -461,10 +480,10 @@ Write the same change the other seats were pointed at (`git diff main...HEAD` wh
 Claude's seat — Workflow agent(), same rules as architect mode:
   agent("Review the uncommitted diff in <REPO>. Change nothing in the repository.
          Findings return only via the structured output.",
-        {model: 'opus', effort: 'xhigh', schema: <find-schema>})
+        {model: '<$CLAUDE_MODEL>', effort: 'xhigh', schema: <find-schema>})
 ```
 
-Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model:` and `effort:` explicit, `opus` default, never the session model.
+Same rule: you chair, you do not file findings of your own. And same rule on the seat: `model:` and `effort:` explicit, the resolved alias, never the session model.
 
 ### 3c. Normalize and dedupe
 
@@ -528,7 +547,7 @@ Providers fail independently and that is fine. A dead provider is a smaller coun
 - Missing/unauthenticated → skip, name it in the roster
 - Non-JSON despite schema → parse what you can (see the defensive-parsing rule), report the provider as degraded, never fabricate its position
 - **Grok quota, not auth.** `429`, `subscription:free-usage-exhausted`, `You've reached your free Grok Build usage limit`, or `reauthable: false` all mean the seat is out of budget. `grok login` fixes none of them — report "grok seat out of quota", give the reset window if the error carries one, and convene without it. One repo-reading seat can eat most of a free daily allowance in a single run.
-- **Grok auth routing.** Invoke `grok` by name so a shell function that exports `XAI_API_KEY` or relocates `GROK_HOME` still applies; calling a resolved binary path silently drops to the free tier. The same goes for anything that execs `grok` itself: `timeout`, `env`, `nohup`, `xargs`, `bash -c`/`zsh -c`. If the CLI says "Not signed in" while a plain `grok -p` works, this is why — remove the wrapper, don't run `grok login`. `grok models` prints the route in use, and `.modelUsage` names the model actually served — `grok-4.5` served as `grok-4.5-build-free` is a degraded seat, not the model you asked for.
+- **Grok auth routing.** Invoke `grok` by name so a shell function that exports `XAI_API_KEY` or relocates `GROK_HOME` still applies; calling a resolved binary path silently drops to the free tier. The same goes for anything that execs `grok` itself: `timeout`, `env`, `nohup`, `xargs`, `bash -c`/`zsh -c`. If the CLI says "Not signed in" while a plain `grok -p` works, this is why — remove the wrapper, don't run `grok login`. `grok models` prints the route in use, and `.modelUsage` names the model actually served — a model served as its `-build-free` variant is a degraded seat, not the model you asked for.
 - Genuine auth errors (`invalid_grant: Refresh token has been revoked`) can be triggered by token rotation racing a parallel fan-out → re-run `grok login`
 - **Gemini: exit 0 is not success.** A seat that hit the permission wall exits 0 with `status: "SUCCESS"` and an empty `response`; check for a non-empty `.structured_output` and an absent `.denied_actions`. Denied → the seat reached for a shell despite the access note: report it degraded, re-launch once at most.
 - **Gemini quota.** Subscription logins meter Gemini models on a five-hour window under a weekly cap (`agy usage`). An exhausted meter is an out-of-quota seat with a reset time, not an auth problem. AI credits are off unless the user enabled them in their own settings — never switch them on to finish a run.

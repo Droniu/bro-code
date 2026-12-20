@@ -43,6 +43,14 @@ jobs:
             exit 1
           fi
 
+      - name: Model resolver — shared copies identical, tests pass
+        run: |
+          # council and consult each ship resolve_model.py; they must not drift.
+          cmp plugins/council/scripts/resolve_model.py plugins/consult/scripts/resolve_model.py
+          # -B: no __pycache__, whose .pyc files embed the runner's absolute paths
+          # and would trip the portability scan below.
+          python3 -B -m unittest discover tests -v
+
       - name: Portability scan — no machine-specific facts anywhere in the repo
         run: |
           # Scans the whole repo, not just plugins/: README, CHANGELOG and docs
