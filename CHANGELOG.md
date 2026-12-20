@@ -6,6 +6,34 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.5.0 — 2026-12-20
+
+#### Added
+
+- `/council brainstorm` for product, design, and business questions, and for
+  technical choices that may be premature for the product's stage. Every
+  seat first goes one level up: which unstated requirements decide the
+  answer and how it changes if they differ, whether another question has to
+  come first, and what another field would do. Then it gives 3–5 options,
+  each with the conditions under which it wins, its riskiest assumption, and
+  the cheapest test. A cross-pollination round (steal, combine, drop) takes
+  the place of rebuttal. The synthesis leads with the requirements, does not
+  rank ideas by how many seats raised them, and marks market and pricing
+  claims unverified until the chair checks them.
+- Brainstorm seats get no repository access by default. They work in a
+  scratch directory holding only the material the chair wrote into the
+  brief. `--repo` lets them read the repository as well.
+
+#### Changed
+
+- The skill is split into one file per mode. SKILL.md keeps what every mode
+  shares: model resolution, smoke tests, sandboxing, output parsing, a
+  generic seat launcher, cost and failure handling. `modes/architect.md`,
+  `modes/brainstorm.md` and `modes/review.md` hold each mode's brief,
+  schemas, rounds and synthesis, and are read only when that mode runs.
+  SKILL.md goes from 557 lines to about 400.
+- Architect seat outputs are now named per mode (`codex-arch.json`, …).
+
 ### 0.4.0 — 2026-12-20
 
 #### Changed
