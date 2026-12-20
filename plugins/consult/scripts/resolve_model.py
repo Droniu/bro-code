@@ -21,6 +21,12 @@ shell function a subprocess cannot see:
   grok    --catalog grok=FILE    with the output of `grok models`
   gemini  --catalog gemini=FILE  with the output of `agy models`
 
+Saved defaults (the config file; nobody has to edit JSON by hand)
+  --show                          effective default per provider, and where it came from
+  --set codex=astra               save a model default (checked against the catalog first)
+  --set gemini.effort=high        save an effort default
+  --unset codex | codex.effort    remove a saved default
+
 Output: one JSON object on stdout (with --all: an object keyed by provider).
 Exit 0 resolved, 2 unresolved (JSON on stdout carries "error" and candidates),
 1 usage or config error.
@@ -198,7 +204,7 @@ def config_path(explicit: str | None) -> Path:
     return base / "bro-code" / "models.json"
 
 
-def load_config(path: Path) -> dict:
+def load_raw(path: Path) -> dict:
     if not path.is_file():
         return {}
     try:
@@ -207,6 +213,11 @@ def load_config(path: Path) -> dict:
         sys.exit(f"resolve_model: {path} is not valid JSON: {e}")
     if not isinstance(raw, dict):
         sys.exit(f"resolve_model: {path} must hold a JSON object")
+    return raw
+
+
+def load_config(path: Path) -> dict:
+    raw = load_raw(path)
     cfg = {}
     for key, val in raw.items():
         if key.startswith("$") or key.startswith("_"):
@@ -221,6 +232,63 @@ def load_config(path: Path) -> dict:
             sys.exit(f"resolve_model: '{key}.effort' in {path} must be one of {', '.join(EFFORTS)}")
         cfg[key] = val
     return cfg
+
+
+def edit_config(path: Path, sets: list[str], unsets: list[str], catalogs: dict) -> None:
+    """Apply --set / --unset to the config file, keeping keys it doesn't touch."""
+    raw = load_raw(path)
+    load_config(path)  # refuse to rewrite a file that is already invalid
+
+    def entry(provider: str) -> dict:
+        val = raw.get(provider, {})
+        return {"model": val} if isinstance(val, str) else dict(val)
+
+    for spec in sets:
+        key, _, value = spec.partition("=")
+        provider, _, field = key.strip().lower().partition(".")
+        field = field or "model"
+        if provider not in PROVIDERS or field not in ("model", "effort") or not value.strip():
+            sys.exit(f"resolve_model: --set wants PROVIDER=MODEL or PROVIDER.effort=LEVEL, got '{spec}'")
+        e = entry(provider)
+        if field == "effort":
+            value = value.strip().lower()
+            if value not in EFFORTS:
+                sys.exit(f"resolve_model: effort must be one of {', '.join(EFFORTS)}")
+        else:
+            value = normalize(value)
+            if provider == "claude" or catalogs.get(provider):
+                try:
+                    resolve_in(provider, value, catalogs)  # never save a model the catalog lacks
+                except Unresolved as err:
+                    print(json.dumps({"provider": provider, "selector": value, "error": str(err),
+                                      "candidates": err.candidates}, indent=2))
+                    sys.exit(2)
+            if provider != "claude" and value not in catalogs.get(provider, {}) and not value.startswith("latest:"):
+                value = f"latest:{value}"  # a nickname keeps tracking its newest version
+        e[field] = value
+        raw[provider] = e
+
+    for spec in unsets:
+        provider, _, field = spec.strip().lower().partition(".")
+        if provider not in PROVIDERS or field not in ("", "model", "effort"):
+            sys.exit(f"resolve_model: --unset wants PROVIDER, PROVIDER.model or PROVIDER.effort, got '{spec}'")
+        if not field:
+            raw.pop(provider, None)
+            continue
+        e = entry(provider)
+        e.pop(field, None)
+        if e:
+            raw[provider] = e
+        else:
+            raw.pop(provider, None)
+
+    for provider in PROVIDERS:  # a model-only entry is written as a plain string
+        val = raw.get(provider)
+        if isinstance(val, dict) and set(val) == {"model"}:
+            raw[provider] = val["model"]
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(raw, indent=2) + "\n")
 
 
 # -------------------------------------------------------------------- main
@@ -256,6 +324,9 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="resolve the default for every provider with a catalog")
     ap.add_argument("--catalog", action="append", default=[], metavar="PROVIDER=FILE")
     ap.add_argument("--config", help="config file (default: $BRO_CODE_MODELS, else $XDG_CONFIG_HOME/bro-code/models.json)")
+    ap.add_argument("--show", action="store_true", help="effective default per provider and the config file in use")
+    ap.add_argument("--set", action="append", default=[], metavar="PROVIDER[.effort]=VALUE", help="save a default")
+    ap.add_argument("--unset", action="append", default=[], metavar="PROVIDER[.effort]", help="remove a saved default")
     args = ap.parse_args()
 
     catalogs: dict = {"codex": codex_catalog()}
@@ -274,6 +345,9 @@ def main() -> int:
             catalogs[name], cli_defaults[name] = text_catalog(path, name)
 
     cfg_file = config_path(args.config)
+    if args.set or args.unset:
+        edit_config(cfg_file, args.set, args.unset, catalogs)
+        args.show = True
     cfg = load_config(cfg_file)
 
     def run(provider, selector):
@@ -287,6 +361,16 @@ def main() -> int:
             if provider in cli_defaults and cli_defaults[provider]:
                 out["cli_default"] = cli_defaults[provider]
             return out
+
+    if args.show:
+        seats = {p: run(p, None) for p in PROVIDERS if p == "claude" or catalogs.get(p)}
+        print(json.dumps({
+            "config": str(cfg_file),
+            "config_exists": cfg_file.is_file(),
+            "seats": seats,
+            "change_with": "--set PROVIDER=MODEL, --set PROVIDER.effort=LEVEL, --unset PROVIDER",
+        }, indent=2))
+        return 2 if any("error" in r for r in seats.values()) else 0
 
     if args.all:
         wanted = [p for p in PROVIDERS if p == "claude" or catalogs.get(p)]

@@ -1,7 +1,7 @@
 ---
 name: consult
-description: Consult one other model — Codex (GPT), Grok, Gemini, or a Claude model — on the issue at hand, with the same access as the current session. Use when the user types /consult, or asks for one named model's take on the current problem ("ask gpt-6 about this", "what does grok think", "run it past neon", "have sonnet look at it"). For a multi-model fan-out with rebuttal, use council instead.
-argument-hint: "<model> [(codex|grok|gemini|claude)] [on <question>] [--effort <level>] [--mode <permission-mode>]"
+description: Consult one other model — Codex (GPT), Grok, Gemini, or a Claude model — on the issue at hand, with the same access as the current session. Use when the user types /consult, or asks for one named model's take on the current problem ("ask gpt-6 about this", "what does grok think", "run it past neon", "have sonnet look at it"). For a multi-model fan-out with rebuttal, use council instead. Also use to show or change the default model or effort per provider ("make neon my default gemini", "consult defaults").
+argument-hint: "<model> [(codex|grok|gemini|claude)] [on <question>] [--effort <level>] [--mode <permission-mode>] | defaults"
 ---
 
 # Consult
@@ -15,6 +15,7 @@ One outside model, one issue, **the same access as this session**. You stay the 
 /consult grok on why the build broke — let it try fixing it
 /consult <family nickname> on whether this migration is safe to run twice
 /consult <claude alias> on whether SSE or websockets fits here
+/consult defaults
 ```
 
 A provider name alone (`grok`, `codex`, `gemini`, `claude`) means that provider's default model. A family nickname means its newest model.
@@ -22,6 +23,16 @@ A provider name alone (`grok`, `codex`, `gemini`, `claude`) means that provider'
 Flags: `--effort <low|medium|high|xhigh|max>` (default: this session's effort) · `--mode <plan|default|acceptEdits|auto|dontAsk|bypassPermissions>` (default: this session's permission mode).
 
 Follow-ups — "ask it why", "tell codex the test passes now" — go to the same consultant session (Step 5).
+
+## Saved defaults
+
+Users find this from the command itself, not the README, so the skill does the explaining.
+
+**`/consult defaults`** (or "which models does /consult use?"): write the catalogs as in Step 1, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --show --catalog …`, and print one table: provider · model · effort · source. Close with one line: *change one by saying "make <nickname> the default for <provider>" or "set <provider> effort to <level>"; "reset <provider>" goes back to the built-in default.*
+
+**Changing a default**, whether through `/consult defaults` or in plain words ("always use <nickname> for codex", "default grok effort low", "reset gemini"): run `--set <provider>=<model as said>`, `--set <provider>.effort=<level>` or `--unset <provider>` with the same `--catalog` flags, then print the table `--show` returns. This is the only way the skill writes the config file; never hand-edit it. A model the catalog lacks is refused with exit 2: show the candidates and ask. A model the user names for a single run is not a default: never save one unprompted. A saved nickname tracks its newest version (`latest:<family>`); an exact slug stays pinned. Say which one they got.
+
+**Roster hint**: when any seat's `source` is `built-in default`, end the session's first roster line with `· defaults: /consult defaults to change`. Once per session, not on every run.
 
 ## Step 1 — Resolve the consultant
 

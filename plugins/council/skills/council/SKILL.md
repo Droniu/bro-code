@@ -1,6 +1,7 @@
 ---
 name: council
-description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a Claude subagent seat bound by its brief in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead.
+description: Convene a multi-model council for adversarial code review or architecture brainstorming. Fans a question or diff out to every available model CLI (Codex, Grok, Gemini) plus a Claude subagent seat bound by its brief in parallel, runs an anonymized rebuttal or refutation round, and synthesizes with disagreements surfaced. Use when the user types /council, or asks for a multi-model review, cross-model disagreement, or an architecture critique from several models at once. For one named model, use consult instead. Also use to show or change which models and efforts the council seats use by default ("make astra the council's codex", "council defaults").
+argument-hint: "architect <question> [--solo] | review [--deep] [--base <branch>] | defaults"
 ---
 
 # Council
@@ -15,6 +16,7 @@ Claude Code chairs. Every model — including Claude — argues from a seat with
 /council review                      review current diff, all providers
 /council review --deep               + cross-model refutation of findings
 /council review --base main          review against a base branch
+/council defaults                    show / change default seat models and effort
 ```
 
 Flags: `--only codex,claude` select seats — the chair always remains; omitting `claude` from the list drops Claude's seat too · `--model <m>` override the Codex model · `--claude-model <alias>` override the Claude seat model · `--grok-model <m>` override the Grok seat model · `--gemini-model <m>` override the Gemini seat model · `--effort <low|medium|high|xhigh|max>` override fan-out effort (clamped per provider). Each `<m>` is an exact slug, a family nickname, or `latest:<family>`; with no flag the seat gets its default from the resolver (see Models and reasoning effort).
@@ -26,6 +28,16 @@ When the Claude seat runs the **same model as the chair**, say so in the roster 
 A nickname the resolver cannot place, or places at several providers, is a question for the user, never a silent substitution into somebody else's default.
 
 **One model is not a council — that is `/consult`.** A single named model with your session's access and no rebuttal round is the lighter tool; reach for the council when you want cross-family disagreement.
+
+## Saved defaults
+
+Users find this from the command itself, not the README, so the skill does the explaining.
+
+**`/council defaults`** (or "which models does /council use?"): write the catalogs as in Step 1, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --show --catalog …`, and print one table: provider · model · effort · source. Close with one line: *change one by saying "make <nickname> the default for <provider>" or "set <provider> effort to <level>"; "reset <provider>" goes back to the built-in default.*
+
+**Changing a default**, whether through `/council defaults` or in plain words ("always use <nickname> for codex", "default grok effort low", "reset gemini"): run `--set <provider>=<model as said>`, `--set <provider>.effort=<level>` or `--unset <provider>` with the same `--catalog` flags, then print the table `--show` returns. This is the only way the skill writes the config file; never hand-edit it. A model the catalog lacks is refused with exit 2: show the candidates and ask. A model the user names for a single run is not a default: never save one unprompted. A saved nickname tracks its newest version (`latest:<family>`); an exact slug stays pinned. Say which one they got.
+
+**Roster hint**: when any seat's `source` is `built-in default`, end the session's first roster line with `· defaults: /council defaults to change`. Once per session, not on every run.
 
 ## Prerequisites, cost, and data exposure
 

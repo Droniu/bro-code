@@ -131,6 +131,33 @@ class ResolveModel(unittest.TestCase):
         code, out, _ = self.run_script("--provider", "codex", config={"codex": "argon"})
         self.assertEqual((code, out["selector"]), (2, "argon"))
 
+    def test_set_unset_show(self):
+        cfg = self.dir / "edit.json"
+        base = [sys.executable, str(SCRIPT), "--catalog", f"grok={self.dir / 'grok.txt'}",
+                "--catalog", f"gemini={self.dir / 'gemini.txt'}", "--config", str(cfg)]
+
+        def call(*args):
+            p = subprocess.run([*base, *args], capture_output=True, text=True, env=self.env)
+            return p.returncode, json.loads(p.stdout) if p.stdout.strip() else None
+
+        code, out = call("--show")
+        self.assertEqual((code, out["config_exists"], out["seats"]["codex"]["source"]), (0, False, "built-in default"))
+
+        code, out = call("--set", "codex=astra", "--set", "gemini.effort=high", "--set", "grok=grok-7.5")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(cfg.read_text()),
+                         {"codex": "latest:astra", "gemini": {"effort": "high"}, "grok": "grok-7.5"})
+        self.assertEqual(out["seats"]["codex"]["model"], "gpt-9.3-astra")
+        self.assertEqual(out["seats"]["gemini"]["effort"], "high")
+
+        before = cfg.read_text()
+        self.assertEqual(call("--set", "codex=argon")[0], 2)  # unknown model: refused, file untouched
+        self.assertEqual(call("--set", "codex.effort=insane")[0], 1)
+        self.assertEqual(cfg.read_text(), before)
+
+        call("--unset", "gemini.effort", "--unset", "grok")
+        self.assertEqual(json.loads(cfg.read_text()), {"codex": "latest:astra"})
+
     def test_missing_codex_catalog(self):
         self.env["CODEX_HOME"] = str(self.dir / "nowhere")
         code, out, _ = self.run_script("--provider", "codex")

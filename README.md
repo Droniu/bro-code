@@ -171,8 +171,11 @@ model and effort each seat got, and where the choice came from.
 `--model` (Codex), `--grok-model`, `--gemini-model`, `--claude-model`;
 consult takes the model as its first argument.
 
-**Persistently**, create `~/.config/bro-code/models.json` (or point
-`$BRO_CODE_MODELS` at a file). Every key is optional; anything you leave out
+**Persistently**, just ask: `/council defaults` or `/consult defaults` shows
+what every provider resolves to, and "make astra the default for codex" or
+"set gemini effort to high" saves it. The first roster of a session points
+there too. Under the hood that writes `~/.config/bro-code/models.json` (or the file
+`$BRO_CODE_MODELS` names), which you can also edit by hand. Every key is optional; anything you leave out
 keeps the default:
 
 ```json
