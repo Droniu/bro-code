@@ -47,7 +47,7 @@ Some of what the seats would list as unknown, you already know: whether the prod
 - the user's own words in this conversation, quoted;
 - the repository (README, docs, git history), quoted with the path.
 
-Each fact goes in as a quote with its source. **Never put brain notes, auto-memory, or anything else the user's instructions keep from other vendors into the brief.** Those reach four providers. You may still use them yourself, later, when you answer a `depends_on` item or rewrite MY CALL (step 8).
+Each fact goes in as a quote with its source. **Never put brain notes, auto-memory, or anything else the user's instructions keep from other vendors into the brief.** Those reach four providers. You may still use them yourself, later, when you answer a `depends_on` item or rewrite "The call" (step 8).
 
 If you have no facts to add, leave the section out rather than writing "none".
 
@@ -185,26 +185,63 @@ Schema `$SP/crosspoll-schema.json`, which the Grok seat gets in its prompt the G
 
 ## 8. Synthesize
 
-Lead with the frame, because it decides whether the options matter at all. Keep it to one screen: at most three DEPENDS ON lines and five option clusters, one line each.
+The user reads the synthesis cold. They saw none of the seat answers, the pool or round 2. They want to know what to do, what that depends on, and what else is on the table. Write it for that reader:
 
-```text
-DEPENDS ON — <requirement>                     raised by <seats, or "1 seat">
-  if <value A> → <option>   ·   if <value B> → <option>
-  find out: <the cheapest way to learn which value holds>
-QUESTION FIRST — <the question to answer before this one, and whether you agree>
-FROM ELSEWHERE — <the idea from another field worth keeping>
-OPTIONS — clustered; for each: ID · who proposed it independently · wins when · riskiest assumption · cheapest test
-PREMORTEM — <the likely choice, how it fails, the fact that would have flipped it>
-COMBINED — <the combination worth keeping, if any>
-LATE — <what round 2 surfaced that round 1 did not: each "missed" item, weighed with the round-1 options, not after them>
-CHANGED — <who moved, after what argument>
-MY CALL — under what the user told us: <option>. If <requirement> turns out <value>, then <other option>.
-          Next step: <the cheapest test, or the question to answer first>.
+- **Rendered markdown, never a code block.** Use headings, short paragraphs, bullets and bold. No ```` ```text ```` fence, no hand-wrapped lines, no column alignment, no `→` or `·` shorthand. A fenced block is monospace, cannot render emphasis, and wraps badly at any terminal width but the one you guessed.
+- **Answer first.** The call comes right after the roster line. Everything after it supports the call.
+- **No internal vocabulary.** Pool IDs (`O3`), schema field names (`depends_on`, `wins_when`), "pool", "round 1" and "round 2", "LATE" and counts like "3/3" stay in the scratchpad. Name each option by what it is ("one VPS", "seeded test cases"). Say who raised something in words: "all three seats", "only gemini", "two seats independently".
+- **Full sentences.** When the synthesis runs long, cut the weakest point instead of squeezing every point into a fragment. Fragments are what make a synthesis unreadable.
+- **Drop what does not change the call.** A section with nothing that changes the call or the next step is left out, never padded. An empty "From another field" is the normal case.
+- **One screen**, about 40 lines including the footer.
+- **Process notes go last.** Degraded seats, chair mistakes a seat caught, a clean Gemini snapshot and spend go in the footer, never between pieces of advice. One exception: a write the Gemini snapshot detected goes above "The call", with its stat, as SKILL.md requires.
+
+The shape, for a decision (adapt the words; keep the order):
+
+```markdown
+### The call
+
+<Two to four plain sentences: the option you would pick under what the user has
+told us, the one fact that would flip it and to what, and the next step.>
+
+### What would change it
+
+1. **<The requirement, asked as a question>?** If <value A>, <option>. If
+   <value B>, <other option>. Cheapest way to find out: <…>. *(<who raised it>)*
+2. <At most three, the one most likely to flip the call first. One you can
+   answer yourself, from the Known facts or your own notes, says so and gives
+   the answer.>
+
+### Options
+
+- **<Option name>.** <What it is, in one sentence.> Best when <…>. Fails if
+  <riskiest assumption>. Check it by <cheapest test>. *(<who proposed it>)*
+- <At most five, the likely choice first. An option first raised in round 2
+  joins this list in its ranked place, not after it. Options their own
+  proposers ranked last get one closing line, by name only.>
+
+### Before you commit
+
+- **Answer first:** <the question to settle before this one, and whether you agree>
+- **How it fails:** <the likely choice's premortem: mechanism, earliest warning,
+  the fact that would have flipped it>
+- **Better together:** <the combination worth keeping>
+- **From another field:** <the idea worth keeping>
+- **Missed at first:** <a round-2 point that is not an option: a risk, a
+  constraint, a flaw in the others' reasoning>
+
+---
+
+<One or two lines: who changed their recommendation and after what argument,
+degraded seats, chair errors a seat caught, spend.>
+
+**<The top open question from "What would change it", asked directly.>**
 ```
 
-For an exploration, MY CALL names the ideas to pursue first and in what order, not a single pick, and there is no forced elimination.
+"Before you commit" holds at most four bullets, each one a full sentence that changes the call or the next step; leave out any label with nothing behind it. A seat's market, pricing, competitor or audience claim carries *(unverified)* or *(checked: <source>)* inline wherever it appears.
 
-Then **ask the user** the one or two DEPENDS ON items you could not answer yourself, ranked by how likely the answer is to flip MY CALL. You may now draw on brain and memory notes to answer items yourself, since nothing goes back to the seats. When the user answers, rewrite MY CALL from the seats' `if_different` and `wins_when` fields. Run no new sessions. If the answer leaves a real trade-off that those fields do not cover, say so and offer a second, focused run.
+For an exploration, "The call" names the ideas to pursue first and in what order instead of a single pick, and "Options" is ranked by how much each idea changes the outcome for the effort. There is no forced elimination.
+
+**End with the ask.** The last line asks the user the one or two "What would change it" items you could not answer yourself, ranked by how likely the answer is to flip the call, so they can reply without scrolling. You may now draw on brain and memory notes to answer items yourself, since nothing goes back to the seats. When the user answers, rewrite "The call" from the seats' `if_different` and `wins_when` fields, in the same plain shape. Run no new sessions. If the answer leaves a real trade-off that those fields do not cover, say so and offer a second, focused run.
 
 Chair rules for this mode:
 
@@ -212,6 +249,6 @@ Chair rules for this mode:
 - **Separate facts from judgment.** Seats will state market sizes, competitor features, prices, and audience statistics as if they were facts. Mark each one *unverified*, or *checked: <source>* after you check it (WebSearch, when it is available). Never turn a seat's claim into a fact by repeating it in your own voice.
 - **A conditional answer is a complete answer.** When the decision depends on something only the user knows, do not guess it to force a single pick. Name the requirement, say what each value implies, and ask.
 - **Filter the reframes.** Drop generic ones ("it depends on your goals") and keep the ones that would change the decision. If you drop one a seat insisted on, say why in one line.
-- You chair and hold no position beyond MY CALL, the same rule as every mode.
+- You chair and hold no position beyond "The call", the same rule as every mode.
 
 **Evidence gate.** Without `--repo` there is no `file:line` to check. A seat is degraded, and you say which, when its answer has no options or blank required fields, or when it answers a generic version of the question: with attachments, it never engages with them; without attachments, its options would fit any company asking anything similar.

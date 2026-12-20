@@ -6,6 +6,20 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.5.1 — 2026-12-20
+
+#### Changed
+
+- Brainstorm synthesis rewritten for the reader. It was a fixed-width
+  `text` block of ten labelled sections with the recommendation last, pool
+  IDs like `O6/O7`, and process notes mixed into the advice. It is now
+  rendered markdown in a fixed order: the call first, then what would change
+  it (each requirement asked as a question, with what each answer implies
+  and how to find out), options by name, at most four "before you commit"
+  points, and a footer for movement, degraded seats and spend. It ends with
+  the open question for the user. Internal vocabulary stays in the
+  scratchpad, and sections with nothing that changes the call are left out.
+
 ### 0.5.0 — 2026-12-20
 
 #### Added
