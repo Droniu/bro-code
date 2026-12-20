@@ -53,7 +53,7 @@ Pass `--provider` when the user marked one (`(codex)` / `(grok)` / `(gemini)` / 
 It prints `provider`, `model`, `efforts` (the levels the catalog lists; `null` = unknown), `source`, and `effort` when the config sets one. Report `source` in the roster.
 
 - **`error`** — show the `candidates` and ask. A nickname matching several providers is the same question. An `error` is never a cue to drop `-m` and quietly run some default. The single exception is codex with no catalog file: run it without `-m` and say "CLI default (no model catalog)".
-- **gemini** — the model is a bare slug; the catalog's per-effort suffixes are already folded into `efforts`. The resolver never returns a Claude slug for gemini, even though `agy` lists some: Claude models are a claude consult.
+- **gemini** — the model is a bare slug; the catalog's per-effort suffixes are already folded into `efforts`. A suffixed slug the user typed resolves to its bare slug with `slug_effort` set: that is the effort unless `--effort` was given. The resolver never returns a Claude slug for gemini, even though `agy` lists some: Claude models are a claude consult.
 - **claude** — the model is an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: say so.
 
 A CLI rejecting the resolved model gets reported, not retried on another model.

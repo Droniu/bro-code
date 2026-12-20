@@ -19,7 +19,7 @@ CODEX = {
         {"slug": "gpt-9.3-astra", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}, {"effort": "xhigh"}]},
         {"slug": "gpt-9.2-astra", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}]},
         {"slug": "gpt-9.10-sol", "visibility": "list", "supported_reasoning_levels": [{"effort": "high"}]},
-        {"slug": "gpt-9.2-sol", "visibility": "list", "supported_reasoning_levels": [{"effort": "high"}]},
+        {"slug": "gpt-9.2-sol", "visibility": "list", "supported_reasoning_levels": [{"effort": "xhigh"}, {"effort": "medium"}]},
         {"slug": "gpt-reserve", "visibility": "hide", "supported_reasoning_levels": []},
         {"slug": "codex-auto-review", "visibility": "list", "supported_reasoning_levels": []},
     ]
@@ -44,6 +44,8 @@ gemini-7-neon-low\tGemini Neon (Low)
 gemini-8-carbon-medium\tGemini Carbon (Medium)
 gemini-helium-xhigh\tGemini Helium (XHigh)
 gemini-pro-orchestrator\tOrchestrator
+gemini-6-flash\tGemini Flash
+gemini-6-flash-low\tGemini Flash (Low)
 claude-opus-9-9-high\tClaude Opus (High)
 """
 
@@ -157,6 +159,49 @@ class ResolveModel(unittest.TestCase):
 
         call("--unset", "gemini.effort", "--unset", "grok")
         self.assertEqual(json.loads(cfg.read_text()), {"codex": "latest:astra"})
+
+    # --- regressions from the PR #11 review ---
+
+    def test_provider_name_uses_config(self):
+        _, out, _ = self.run_script("codex", config={"codex": "latest:astra"})
+        self.assertEqual((out["model"], out["source"].split(" ")[0]), ("gpt-9.3-astra", "config"))
+        _, out, _ = self.run_script("--provider", "codex", "codex", config={})
+        self.assertEqual((out["model"], out["source"]), ("gpt-9.10-sol", "built-in default"))
+        code, out, _ = self.run_script("--provider", "grok", "codex")
+        self.assertEqual(code, 2)
+
+    def test_bare_slug_listed_before_suffixed(self):
+        code, out, _ = self.run_script("--provider", "gemini", "gemini-6-flash")
+        self.assertEqual((code, out["model"], out["efforts"]), (0, "gemini-6-flash", ["low"]))
+
+    def test_suffixed_gemini_slug(self):
+        code, out, _ = self.run_script("gemini-8-neon-high")
+        self.assertEqual((code, out["model"], out["slug_effort"]), (0, "gemini-8-neon", "high"))
+
+    def test_gemini_never_takes_claude_slugs(self):
+        code, _, _ = self.run_script("--provider", "gemini", "claude-opus-9-9")
+        self.assertEqual(code, 2)
+
+    def test_codex_efforts_sorted(self):
+        _, out, _ = self.run_script("gpt-9.2-sol")
+        self.assertEqual(out["efforts"], ["medium", "xhigh"])
+
+    def test_all_reports_missing_codex_catalog(self):
+        self.env["CODEX_HOME"] = str(self.dir / "nowhere")
+        code, out, _ = self.run_script("--all")
+        self.assertEqual(code, 2)
+        self.assertIn("no codex catalog", out["codex"]["error"])
+
+    def test_set_without_catalog_refused(self):
+        cfg = self.dir / "nocat.json"
+        p = subprocess.run([sys.executable, str(SCRIPT), "--config", str(cfg), "--set", "grok=grok-7.5"],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(p.returncode, 2)
+        self.assertFalse(cfg.exists())
+
+    def test_set_suffixed_slug_stores_bare(self):
+        self.run_script("--set", "gemini=gemini-8-neon-high", config={})
+        self.assertEqual(json.loads((self.dir / "models.json").read_text()), {"gemini": "gemini-8-neon"})
 
     def test_missing_codex_catalog(self):
         self.env["CODEX_HOME"] = str(self.dir / "nowhere")

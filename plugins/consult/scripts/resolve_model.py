@@ -85,8 +85,12 @@ def codex_catalog() -> dict:
         if not slug or m.get("visibility") == "hide":
             continue
         levels = [lvl.get("effort") for lvl in m.get("supported_reasoning_levels") or [] if lvl.get("effort")]
-        out[slug] = {"efforts": levels or None}
+        out[slug] = {"efforts": sort_efforts(levels)}
     return out
+
+
+def sort_efforts(levels: list[str]) -> list[str] | None:
+    return sorted(levels, key=lambda e: EFFORTS.index(e) if e in EFFORTS else len(EFFORTS)) or None
 
 
 def text_catalog(path: str, provider: str) -> tuple[dict, str | None]:
@@ -103,9 +107,12 @@ def text_catalog(path: str, provider: str) -> tuple[dict, str | None]:
         if "(default)" in rest:
             default = slug
         if provider == "gemini":
+            if slug.startswith("claude-"):
+                continue  # agy also serves Claude; those are never a Gemini seat
             base, _, suffix = slug.rpartition("-")
             if base and suffix in EFFORTS:
-                models.setdefault(base, {"efforts": []})["efforts"].append(suffix)
+                info = models.setdefault(base, {"efforts": None})
+                info["efforts"] = (info["efforts"] or []) + [suffix]
                 continue
             models.setdefault(slug, {"efforts": None})
         else:
@@ -149,7 +156,7 @@ def resolve_in(provider: str, selector: str, catalogs: dict) -> dict:
         m = re.match(r"^(?:claude-)?(opus|sonnet|haiku|fable)\b(.*)$", name)
         if not m:
             raise Unresolved(f"'{selector}' is not a Claude model", list(CLAUDE_ALIASES))
-        out = {"model": m.group(1), "efforts": None}
+        out = {"model": m.group(1), "efforts": None, "match": "exact"}
         if m.group(2):
             out["note"] = f"'{selector}' can't be pinned; the '{m.group(1)}' alias runs its current version"
         return out
@@ -159,7 +166,12 @@ def resolve_in(provider: str, selector: str, catalogs: dict) -> dict:
         raise Unresolved(f"no {provider} catalog available")
 
     if selector in catalog:
-        return {"model": selector, "efforts": catalog[selector]["efforts"]}
+        return {"model": selector, "efforts": catalog[selector]["efforts"], "match": "exact"}
+
+    base, _, suffix = selector.rpartition("-")
+    if provider == "gemini" and suffix in EFFORTS and base in catalog:
+        # `agy models` prints one slug per effort; the seat takes the bare slug plus --effort
+        return {"model": base, "efforts": catalog[base]["efforts"], "match": "exact", "slug_effort": suffix}
 
     family = selector.removeprefix("latest:")
     if family == provider:
@@ -168,7 +180,7 @@ def resolve_in(provider: str, selector: str, catalogs: dict) -> dict:
     if not members:
         raise Unresolved(f"no {provider} model matches '{selector}'", sorted(catalog))
     slug = members[0][1]
-    return {"model": slug, "efforts": catalog[slug]["efforts"]}
+    return {"model": slug, "efforts": catalog[slug]["efforts"], "match": "family"}
 
 
 def infer_provider(selector: str, catalogs: dict) -> str:
@@ -256,14 +268,17 @@ def edit_config(path: Path, sets: list[str], unsets: list[str], catalogs: dict) 
                 sys.exit(f"resolve_model: effort must be one of {', '.join(EFFORTS)}")
         else:
             value = normalize(value)
-            if provider == "claude" or catalogs.get(provider):
-                try:
-                    resolve_in(provider, value, catalogs)  # never save a model the catalog lacks
-                except Unresolved as err:
-                    print(json.dumps({"provider": provider, "selector": value, "error": str(err),
-                                      "candidates": err.candidates}, indent=2))
-                    sys.exit(2)
-            if provider != "claude" and value not in catalogs.get(provider, {}) and not value.startswith("latest:"):
+            try:
+                hit = resolve_in(provider, value, catalogs)  # never save a model the catalog lacks
+            except Unresolved as err:
+                print(json.dumps({"provider": provider, "selector": value, "error": str(err),
+                                  "candidates": err.candidates}, indent=2))
+                sys.exit(2)
+            if provider == "claude":
+                value = hit["model"]
+            elif hit["match"] == "exact":
+                value = hit["model"]  # pinned; an effort suffix is dropped, the bare slug kept
+            elif not value.startswith("latest:"):
                 value = f"latest:{value}"  # a nickname keeps tracking its newest version
         e[field] = value
         raw[provider] = e
@@ -295,6 +310,11 @@ def edit_config(path: Path, sets: list[str], unsets: list[str], catalogs: dict) 
 
 
 def resolve(provider: str | None, selector: str | None, catalogs: dict, cfg: dict, cfg_file: Path) -> dict:
+    if selector and normalize(selector) in PROVIDERS:
+        named = normalize(selector)
+        if provider and provider != named:
+            raise Unresolved(f"'{selector}' names provider {named}, not {provider}")
+        provider, selector = named, None
     if selector:
         provider = provider or infer_provider(selector, catalogs)
         source = "argument"
@@ -338,7 +358,7 @@ def main() -> int:
         if name == "codex":
             data = json.loads(Path(path).read_text())
             catalogs["codex"] = {
-                m["slug"]: {"efforts": [lvl["effort"] for lvl in m.get("supported_reasoning_levels") or []] or None}
+                m["slug"]: {"efforts": sort_efforts([lvl["effort"] for lvl in m.get("supported_reasoning_levels") or []])}
                 for m in data.get("models", []) if m.get("slug") and m.get("visibility") != "hide"
             }
         else:
@@ -363,7 +383,7 @@ def main() -> int:
             return out
 
     if args.show:
-        seats = {p: run(p, None) for p in PROVIDERS if p == "claude" or catalogs.get(p)}
+        seats = {p: run(p, None) for p in PROVIDERS if p in ("codex", "claude") or catalogs.get(p)}
         print(json.dumps({
             "config": str(cfg_file),
             "config_exists": cfg_file.is_file(),
@@ -373,7 +393,7 @@ def main() -> int:
         return 2 if any("error" in r for r in seats.values()) else 0
 
     if args.all:
-        wanted = [p for p in PROVIDERS if p == "claude" or catalogs.get(p)]
+        wanted = [p for p in PROVIDERS if p in ("codex", "claude") or catalogs.get(p)]
         result = {p: run(p, None) for p in wanted}
         print(json.dumps(result, indent=2))
         return 2 if any("error" in r for r in result.values()) else 0

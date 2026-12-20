@@ -57,7 +57,7 @@ What the resolver cannot know:
 
 - **Codex**: it reads `~/.codex/models_cache.json`, hidden models excluded. With no cache it returns an error: seat codex without `-m` and say "codex: CLI default (no model catalog)" in the roster. The user's `~/.codex/config.toml` `model` is their direct-use default; the seat passes `-m` and does not read it.
 - **Grok**: confirm the served model post-hoc from `.modelUsage` in the response envelope and report that.
-- **Gemini**: pass the **bare** slug plus `--effort`. A suffixed slug combined with `--effort` is rejected as a conflict. A model with `efforts: null` (orchestrator slugs) rejects `--effort` altogether: drop the flag and put "effort: n/a" in the roster, and seat one only when the user names it. The catalog follows the signed-in plan, so a model it lacks is an error, never a substitution. `agy` also serves Claude models, but the resolver never returns one for gemini; a Claude slug the user forces into this seat is a second Claude seat, not another family, so refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
+- **Gemini**: pass the **bare** slug plus `--effort`. A suffixed slug the user copied from `agy models` resolves to its bare slug with `slug_effort` set: use that as the seat's fan-out effort unless `--effort` was given. A suffixed slug combined with `--effort` is rejected as a conflict. A model with `efforts: null` (orchestrator slugs) rejects `--effort` altogether: drop the flag and put "effort: n/a" in the roster, and seat one only when the user names it. The catalog follows the signed-in plan, so a model it lacks is an error, never a substitution. `agy` also serves Claude models, but the resolver never returns one for gemini; a Claude slug the user forces into this seat is a second Claude seat, not another family, so refuse it. The JSON envelope does not name the served model, but an unknown slug fails loudly (exit 1, `status: "ERROR"`) instead of falling back, so the requested slug is the one to report.
 - **Claude seat**: the resolver returns an Agent-tool alias. A version-pinned request comes back with a `note` that the alias runs its current version: put it in the roster. **Never let the seat inherit the session model.** Workflow's `agent()` defaults to the main-loop model when `model:` is omitted — pass `model:` explicitly on every seat call, both modes. "The user is running X, so the seat should be X" is exactly the drift this rule exists to stop.
 
 **Effort is set per stage, not per mode**: the fan-out (where quality is decided) runs one notch above rebuttal/refutation (many small judgment calls; diminishing returns). Known-accepted ranges as of the verified CLI versions below: codex `low…ultra` (per-model `supported_reasoning_levels`), grok `none…xhigh` **only where the model supports effort at all**, gemini per model (the resolver's `efforts`), claude `low…max`. Grok silently ignores `--reasoning-effort` when its catalog marks the model `supports_reasoning_effort: false` — true of API-key accounts today. Check `models_cache.json` beside the `user` layer path in `grok inspect --json` → `.configSources.layers`, and report "effort: n/a" rather than claiming a level you did not get. If a CLI rejects an effort value, step down one notch and note the clamp in the roster (`agy` rejects it up front and lists the levels the model does take). **Never leave effort unset** — unset effort means unpredictable cost and non-comparable answers.
@@ -92,10 +92,10 @@ grok models > "$SP/catalog-grok.txt"; agy models > "$SP/catalog-gemini.txt"
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --all --catalog grok="$SP/catalog-grok.txt" --catalog gemini="$SP/catalog-gemini.txt"
 ```
 
-Drop a `--catalog` for a CLI you skipped. When the user named a seat's model (a flag or a nickname), resolve that seat on its own instead: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --provider <seat> --catalog … "<what they said>"`. Below, `$CODEX_MODEL`, `$GROK_MODEL`, `$GEMINI_MODEL` and `$CLAUDE_MODEL` stand for the resolved `model` values, written in literally like `$SP`.
+Drop a `--catalog` for a CLI you skipped. When the user named a seat's model (a flag or a nickname), resolve that seat on its own instead: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --provider <seat> --catalog … "<what they said>"`. Below, `$CODEX_MODEL`, `$GROK_MODEL`, `$GEMINI_MODEL` and `$CLAUDE_MODEL` stand for the resolved `model` values, written in literally like `$SP`. `$CODEX_MODEL_ARGS` is `-m "$CODEX_MODEL"`, or empty when codex came back with "no codex catalog" (roster: "CLI default (no model catalog)"). `$SMOKE_EFFORT` is the first, cheapest entry of that seat's `efforts`; when `efforts` is `null`, leave the effort flag out of its smoke call.
 
 ```bash
-timeout 90 codex exec --ephemeral -s read-only -C "$REPO" -m "$CODEX_MODEL" -c model_reasoning_effort=low \
+timeout 90 codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS -c model_reasoning_effort="$SMOKE_EFFORT" \
   -o "$SP/smoke-codex.txt" < /dev/null "Reply with exactly: OK"; echo "codex exit=$?"; cat "$SP/smoke-codex.txt"
 ```
 
@@ -108,12 +108,12 @@ python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('st
 ```
 
 ```bash
-(cd "$SP" && timeout 90 agy -p "Reply with exactly: OK" --model "$GEMINI_MODEL" --effort low --mode plan \
+(cd "$SP" && timeout 90 agy -p "Reply with exactly: OK" --model "$GEMINI_MODEL" --effort "$SMOKE_EFFORT" --mode plan \
   --output-format json > "$SP/smoke-gemini.json"); echo "gemini exit=$?"
 python3 -c "import json;d=json.load(open('$SP/smoke-gemini.json'));print(d.get('status'),'|',(d.get('response') or d.get('error') or '')[:120])"
 ```
 
-Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. When the gemini model's `efforts` is `null`, drop `--effort low` from its smoke call. `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
+Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
 
 A seat that does not come back `OK` **is not on the roster**. Name it and its reason in one line and convene without it. Two seats announced honestly beat four announced and two retracted mid-run.
 
