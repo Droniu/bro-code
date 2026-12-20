@@ -20,6 +20,14 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 - Grok seats get `-s <uuid>` and a same-shell wall-clock watchdog, so a
   timed-out seat can still be resumed for its findings instead of leaving an
   empty file.
+- The salvage turn is truly tool-free: `--tools todo_write` plus
+  `--disallowed-tools search_tool,use_tool`. Without both, a file read or MCP
+  lookup can use up the single turn before any JSON is written.
+- After code review: the grok seat blocks run in the background, so a seat
+  can outlive the 10-minute foreground limit. The parser now checks types,
+  enums and nested items. Session ids and salvage outputs are kept per call
+  in `$SP`. The watchdog no longer holds the call's output open. A refutation
+  schema is defined. The `Cancelled` notes now describe grok 1.x.
 - The envelope notes cover grok 1.x: the reply is at `.result`, the stop
   reason is `end_turn`, and a run that hits `--max-turns` reports
   `max_turn_requests`.
@@ -158,6 +166,12 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 - The `default` / `dontAsk` row now runs grok with `--sandbox read-only`. On
   grok 1.0.116 a headless `--permission-mode default` run wrote a file in its
   working directory without asking. The sandbox blocks that.
+- The `acceptEdits` row adds `--deny Bash`. On grok 1.0.116 the consultant
+  ran shell commands as well as edits. Verified live: with the deny rule it
+  edited the file and was refused the command.
+- grok 1.x envelopes keep the answer at `.result` and the session id at
+  `.session_id`. A follow-up with no session id starts a new consult rather
+  than running a bare `--resume`.
 
 ### 0.2.1 — 2026-12-19
 

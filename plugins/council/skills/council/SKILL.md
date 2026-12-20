@@ -84,7 +84,7 @@ No `timeout` here: it is an external program, so `timeout 90 grok` runs the `gro
 
 ```bash
 grok -p "Reply with exactly: OK" --cwd "$REPO" --sandbox read-only --output-format json --max-turns 1 > "$SP/smoke-grok.json" & p=$!
-( sleep 90; pkill -TERM -P $p 2>/dev/null; kill $p 2>/dev/null ) & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
+( sleep 90; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 -c "import json;d=json.load(open('$SP/smoke-grok.json'));print(d.get('stopReason'),'|',(d.get('text') or d.get('message') or '')[:120])"
 ```
 
@@ -111,7 +111,7 @@ Every seat has **full repository read access** and none may write to the reposit
 | **gemini** | `--mode plan` on every call — a permission mode inside the CLI, **not** an OS sandbox |
 | **claude** | No sandbox: a subagent with this session's tools. Its brief must say "change nothing in the repository" — that line is the only hold |
 
-Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; `plan` is accepted and silently ignored (verified on grok 0.2.103), so it is no longer passed — it never gated anything. `--sandbox read-only` is the entire enforcement. Note also that a headless grok seat **ends its whole run** (`stopReason: "Cancelled"`) the first time it reaches for a command needing approval: report that seat as degraded rather than empty.
+Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; `plan` is accepted and silently ignored (verified on grok 0.2.103), so it is no longer passed — it never gated anything. `--sandbox read-only` is the entire enforcement. On grok 0.2.103 a headless grok seat **ends its whole run** (`stopReason: "Cancelled"`) the first time it reaches for a command needing approval: report that seat as degraded rather than empty. Grok 1.0.116 does not: a headless run executed a command that needed approval without asking (see the consult skill's mode notes), so on 1.x nothing but the sandbox profile holds a seat, and the profile does not reach network calls on macOS or remote MCP tools.
 
 **What Grok's read-only profile holds.** Verified 2026-12-19 on grok 0.2.103, macOS, from a child process of a seat running `--sandbox read-only`:
 
@@ -124,7 +124,7 @@ Grok's own sandbox docs say the same thing: the read-only profile allows `~/.gro
 **MCP servers versus the sandbox** (verified 2026-12-19 on codex-cli 0.166.0 and grok 0.2.103, with a stdio probe server that writes a file into the repo when it starts and when its tool is called):
 
 - **Codex runs MCP servers outside `-s read-only`.** The probe's own process wrote into the repo at startup. With the server's tools pre-approved (`default_tools_approval_mode = "approve"` in its `[mcp_servers.<name>]` block), the seat's tool call wrote into the repo too. Without pre-approval, `codex exec` refuses the call (`MCP tool call requires approval, but approval policy is never`). So the Codex row holds only while no server in the user's config has pre-approved tools that write. Check `~/.codex/config.toml` before seating Codex, and when one does, say so in the roster the way the Gemini row is qualified.
-- **Grok runs stdio MCP servers inside the profile.** The probe's repo writes failed with `Operation not permitted`, at startup and on the tool call, even under `--permission-mode bypassPermissions`. Without bypass, a seat that reaches for an MCP tool ends `Cancelled`, as above.
+- **Grok runs stdio MCP servers inside the profile.** The probe's repo writes failed with `Operation not permitted`, at startup and on the tool call, even under `--permission-mode bypassPermissions`. Without bypass, a seat that reaches for an MCP tool ends `Cancelled` on grok 0.2.103, as above; on 1.x expect the call to run, so a remote MCP tool's side effects are not held back.
 - **No local sandbox reaches a remote MCP server** (http/sse). What its tool does on the far side happens under any profile. This follows from where the tool runs; it was not tested.
 
 `agy` has no read-only sandbox flag; plan mode is the enforcement, and its edges are sharp (verified on agy 1.6.1):
@@ -186,20 +186,41 @@ Codex's `--output-schema` and Gemini's `--json-schema` shape only the final answ
 
 So every Grok seat call (fan-out, rebuttal, refutation) follows the same three steps:
 
-1. **Run free.** Append the schema to the brief with this instruction: *"Explore the repository first: read the diff and the files it touches before you conclude anything. Your LAST message, and only that one, is the answer: a single JSON object matching this schema, with no prose around it."* Pass no `--json-schema`. Pass a fresh `-s "$GSID"` (a UUID you choose), so the session can be resumed even when the run leaves no envelope. Wrap the call in the same-shell watchdog from Step 1, because `--max-turns` caps turns, not time.
-2. **Parse.** Pull the last JSON object that has the schema's required keys out of the reply. Write the parser once per council:
+1. **Run free.** Append the schema to the brief with this instruction: *"Explore the repository first: read the diff and the files it touches before you conclude anything. Your LAST message, and only that one, is the answer: a single JSON object matching this schema, with no prose around it."* Pass no `--json-schema`. Pass a fresh `-s "$GSID"` (a UUID you choose), so the session can be resumed even when the run leaves no envelope, and write it to `$SP/<call>.sid` (`<call>` is the call's output name, such as `grok-find`): shell state does not survive between Bash calls, and salvage reads the id back from that file. Wrap the call in the same-shell watchdog from Step 1, because `--max-turns` caps turns, not time. **Launch every Grok seat block, and every salvage block, with the Bash tool's `run_in_background`**: a foreground Bash call is cut off at 10 minutes, well before these watchdogs fire.
+2. **Parse.** Pull the last JSON object that matches the schema (required keys, types, enums, no extra keys, nested items included) out of the reply. Write the parser once per council:
 
    ```bash
    cat > "$SP/grok_json.py" <<'EOF'
    import json, sys
    env_path, schema_path = sys.argv[1], sys.argv[2]
-   required = json.load(open(schema_path)).get("required", [])
+   schema = json.load(open(schema_path))
+   TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "number": (int, float)}
+   def ok(v, s):
+       t = s.get("type")
+       if t == "integer":
+           if not isinstance(v, int) or isinstance(v, bool):
+               return False
+       elif isinstance(t, str) and t in TYPES and (not isinstance(v, TYPES[t]) or (t == "number" and isinstance(v, bool))):
+           return False
+       if "enum" in s and v not in s["enum"]:
+           return False
+       if isinstance(v, dict):
+           props = s.get("properties", {})
+           if not all(k in v for k in s.get("required", [])):
+               return False
+           if s.get("additionalProperties") is False and any(k not in props for k in v):
+               return False
+           return all(ok(v[k], props[k]) for k in v if k in props)
+       if isinstance(v, list) and "items" in s:
+           return all(ok(x, s["items"]) for x in v)
+       return True
    try:
        env = json.load(open(env_path))
    except Exception as e:
        sys.exit("no envelope: %s" % e)
    obj = env.get("structuredOutput") or env.get("structured_output")
-   if not obj:
+   if not (isinstance(obj, dict) and ok(obj, schema)):
+       obj = None
        text, dec = env.get("result") or env.get("text") or "", json.JSONDecoder()
        for i, ch in enumerate(text):
            if ch == "{":
@@ -207,22 +228,26 @@ So every Grok seat call (fan-out, rebuttal, refutation) follows the same three s
                    cand, _ = dec.raw_decode(text, i)
                except ValueError:
                    continue
-               if isinstance(cand, dict) and all(k in cand for k in required):
+               if isinstance(cand, dict) and ok(cand, schema):
                    obj = cand
-   if not isinstance(obj, dict) or not all(k in obj for k in required):
+   if obj is None:
        sys.exit("no answer matching the schema (stopReason=%s)" % env.get("stopReason"))
    print(json.dumps(obj))
    EOF
    ```
 
-3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog:
+3. **Salvage once.** When the parse fails (the watchdog fired and left no envelope, the run hit `--max-turns`, or the reply holds no matching JSON), resume the same session for one tool-free turn with the schema on. Pass `-m` again, and pass low effort: the turn only writes up what the seat already read. Even so it reasons over the whole session, so it took 6 minutes in testing (16 minutes at high effort), and it gets its own watchdog. `<call>` and `<answer>` are the failed call's output and answer names (`grok-find` and `grok-findings` in review mode), so parallel rebuttal or refutation salvages don't overwrite each other, and the salvaged answer lands where the failed parse left an empty file:
+
+   Tool-free means two flags. `--tools todo_write` is an allowlist holding one tool that cannot read anything, and `--disallowed-tools search_tool,use_tool` removes the MCP meta-tools that an allowlist leaves in place. Without them, a file read or MCP lookup can use up the single turn before any JSON is written. Verified 2026-12-20 on grok 1.0.116: with both flags a one-turn run had no tools to call and answered in one turn, and a salvage made this way returned 4 schema-valid findings. `--tools ""` and `--tools none` leave every tool in place (the CLI warns that `none` "names no tool").
 
    ```bash
+   GSID=$(cat "$SP/<call>.sid"); [ -n "$GSID" ] || { echo "no grok session id for <call>"; exit 1; }
    grok -p "Stop exploring. Report what you found, using only what you actually read, as JSON matching the schema." \
      --resume "$GSID" --cwd "$REPO" $GROK_MODEL_ARGS --sandbox read-only --reasoning-effort low \
-     --output-format json --json-schema "$(cat "$SP/<schema>.json")" --max-turns 1 > "$SP/grok-salvage.json" & p=$!
-   ( sleep 900; pkill -TERM -P $p 2>/dev/null; kill $p 2>/dev/null ) & w=$!; wait $p; echo "grok salvage exit=$?"; kill $w 2>/dev/null
-   python3 "$SP/grok_json.py" "$SP/grok-salvage.json" "$SP/<schema>.json"
+     --tools todo_write --disallowed-tools search_tool,use_tool \
+     --output-format json --json-schema "$(cat "$SP/<schema>.json")" --max-turns 1 > "$SP/<call>-salvage.json" & p=$!
+   ( sleep 900; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok salvage exit=$?"; kill $w 2>/dev/null
+   python3 "$SP/grok_json.py" "$SP/<call>-salvage.json" "$SP/<schema>.json" > "$SP/<answer>.json"
    ```
 
    Expect to need it. In testing a 20-turn review seat used every turn (8.5 minutes) before it wrote an answer, and salvage turned that run and two watchdog-killed runs into 7–10 schema-valid findings each.
@@ -279,12 +304,13 @@ codex exec --ephemeral -s read-only -C "$REPO" $CODEX_MODEL_ARGS \
 # model is pinned, else empty. Drop --reasoning-effort when effort is n/a.
 # No --json-schema: brief-grok.md is the brief plus the schema and the
 # last-message instruction ("Grok seats" above). Parse, then salvage on failure.
-GSID=$(python3 -c "import uuid;print(uuid.uuid4())"); echo "grok session $GSID"
+# Run this block with run_in_background: it can outlast a foreground Bash call.
+GSID=$(python3 -c "import uuid;print(uuid.uuid4())"); echo "$GSID" > "$SP/grok.sid"; echo "grok session $GSID"
 grok -p "$(cat "$SP/brief-grok.md")" -s "$GSID" --cwd "$REPO" $GROK_MODEL_ARGS \
   --sandbox read-only \
   --reasoning-effort "${GROK_EFFORT:-high}" \
   --output-format json --max-turns 15 > "$SP/grok.json" & p=$!
-( sleep 1500; pkill -TERM -P $p 2>/dev/null; kill $p 2>/dev/null ) & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
+( sleep 1500; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 "$SP/grok_json.py" "$SP/grok.json" "$SP/arch-schema.json" > "$SP/grok-answer.json" || echo "grok: salvage with --resume $GSID"
 ```
 
@@ -406,12 +432,13 @@ The diff target belongs in the brief, not in flags: *"Review the uncommitted cha
 # grok — reads the diff itself, read-only sandbox. No --json-schema: the
 # review brief already carries the schema; append the last-message instruction
 # ("Grok seats" above) as brief-grok-review.md. Parse, then salvage on failure.
-GSID=$(python3 -c "import uuid;print(uuid.uuid4())"); echo "grok session $GSID"
+# Run this block with run_in_background: it can outlast a foreground Bash call.
+GSID=$(python3 -c "import uuid;print(uuid.uuid4())"); echo "$GSID" > "$SP/grok-find.sid"; echo "grok session $GSID"
 grok -p "$(cat "$SP/brief-grok-review.md")" -s "$GSID" \
   --cwd "$REPO" $GROK_MODEL_ARGS --sandbox read-only \
   --reasoning-effort "${GROK_EFFORT:-high}" \
   --output-format json --max-turns 20 > "$SP/grok-find.json" & p=$!
-( sleep 1500; pkill -TERM -P $p 2>/dev/null; kill $p 2>/dev/null ) & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
+( sleep 1500; pkill -TERM -P $p; kill $p ) >/dev/null 2>&1 & w=$!; wait $p; echo "grok exit=$?"; kill $w 2>/dev/null
 python3 "$SP/grok_json.py" "$SP/grok-find.json" "$SP/find-schema.json" > "$SP/grok-findings.json" || echo "grok: salvage with --resume $GSID"
 ```
 
@@ -449,7 +476,16 @@ Not a debate. Each finding goes to a **different** provider than the one that ra
 
 > "Here is a claimed defect: `<claim>` / `<failure_scenario>` at `<file>:<line>`. Read the code and try to REFUTE it. Is the scenario actually reachable? Does existing validation prevent it? Default to `refuted: true` when uncertain."
 
-A refutation that lands on Grok runs the Grok-seats way too: it has to read code, and a schema'd run would answer without reading.
+Every refuter answers in this schema (`$SP/refute-schema.json`), passed the way that provider takes a schema:
+
+```json
+{"type":"object","properties":{
+  "refuted":{"type":"boolean"},
+  "reasoning":{"type":"string"}
+},"required":["refuted","reasoning"],"additionalProperties":false}
+```
+
+A refutation that lands on Grok runs the Grok-seats way too, parsed against `$SP/refute-schema.json`: it has to read code, and a schema'd run would answer without reading.
 
 Defaulting to refuted is deliberate — AI review's dominant failure mode is confident false positives, so the burden of proof sits with the finding.
 

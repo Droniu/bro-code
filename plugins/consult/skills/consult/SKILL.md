@@ -68,7 +68,7 @@ A mid-session Shift+Tab switch (other than into plan mode) is invisible to all o
 |---|---|---|---|---|
 | `plan` | `-s read-only` | `--permission-mode default --sandbox read-only` | `--mode plan` | inherits |
 | `default`, `dontAsk` | `-s read-only` | `--permission-mode default --sandbox read-only` | `--mode plan` | inherits |
-| `acceptEdits` | `-s workspace-write` | `--permission-mode default --allow Edit --allow Write --sandbox workspace` | `--mode accept-edits` | inherits |
+| `acceptEdits` | `-s workspace-write` | `--permission-mode default --allow Edit --allow Write --deny Bash --sandbox workspace` | `--mode accept-edits` | inherits |
 | `auto` | `--approve-for-me -c sandbox_workspace_write.network_access=true` | `--permission-mode bypassPermissions --sandbox workspace` | `--mode auto --sandbox` | inherits |
 | `bypassPermissions` | `--dangerously-bypass-approvals-and-sandbox` | `--permission-mode bypassPermissions` | `--dangerously-skip-permissions` | inherits |
 
@@ -77,7 +77,7 @@ Verified 2026-09-10 against codex-cli 0.153.2, grok 0.2.103, Claude Code 2.1.267
 - A headless consultant has nobody to ask. Where this session would prompt the user, the consultant is denied — never silently upgraded. Codex can't split edits from commands, so `acceptEdits` confines both to the workspace with no network.
 - Codex `workspace-write` blocks network unless `network_access=true`.
 - Grok's `--permission-mode` flag only applies `default` and `bypassPermissions`; `plan`, `acceptEdits`, and `auto` are accepted and ignored, so those rows are rebuilt from allow rules plus a kernel sandbox profile.
-- Grok headless with `--permission-mode default` is **not** a read-only consultant on grok 1.x. On 1.0.116 (verified 2026-12-20) a headless `default` run executed `touch` in its working directory without asking, even with a project `.claude/settings.json` setting `defaultMode: "default"`. That contradicts grok's docs, which say a call that needs approval is refused. Grok 0.2.103 ended such a run instead (`stopReason: "Cancelled"`). So the `default`/`dontAsk` row adds `--sandbox read-only`, which did block the same write. If a run stops at a permission wall, report "stopped at the permission wall", offer a `--mode`, and don't retry silently.
+- Grok headless with `--permission-mode default` is **not** a read-only consultant on grok 1.x. On 1.0.116 (verified 2026-12-20) a headless `default` run executed `touch` in its working directory without asking, even with a project `.claude/settings.json` setting `defaultMode: "default"`. That contradicts grok's docs, which say a call that needs approval is refused. Grok 0.2.103 ended such a run instead (`stopReason: "Cancelled"`). So the `default`/`dontAsk` row adds `--sandbox read-only`, which did block the same write. The `acceptEdits` row was hit by the same change: with only `--allow Edit --allow Write`, a 1.0.116 consultant created a file and also ran `touch` in the shell. Adding `--deny Bash` let it edit and refused the command. Removing the shell by tool name does not work: `--disallowed-tools run_terminal_cmd` left the shell in place, and the CLI warns that `Execute` "names no tool". If a run stops at a permission wall, report "stopped at the permission wall", offer a `--mode`, and don't retry silently.
 - Grok runs Claude's hooks but feeds them its own payload (`toolName`, `toolInput`). A guard hook that reads Claude's `tool_name` / `tool_input` sees nothing and allows the call, since hooks fail open — don't count on it for a grok consultant that can write.
 - Verified 2026-12-19 against agy 1.6.1: **a Gemini consultant always gets a `--mode`** (or the bypass flag). Run headless with neither, `agy` edits files and runs shell commands unasked — the widest access, reached by leaving a flag out.
 - Gemini `plan` reads and searches files but has no shell and no edits: a shell command is auto-denied and **ends the run** — exit 0, `status: "SUCCESS"`, empty `response`, `denied_actions` naming the tool. `accept-edits` allows file edits and ends the run the same way on a shell command. There is no mode that only prompts, so `default` and `dontAsk` land on `plan`. Plan mode is the CLI honouring its own setting, not a sandbox: allow rules in the user's own `agy` settings and writing MCP tools still apply. Put "plan mode, not sandboxed" in the roster and snapshot the tree for **every** Gemini run, read-only rows included.
@@ -133,7 +133,7 @@ codex exec --json -C "$REPO" -m "$MODEL" -c model_reasoning_effort="$EFFORT" $AC
 
 ```bash
 # grok — drop -m for its default, and --reasoning-effort when effort is n/a.
-# Answer at .text, session id at .sessionId; .stopReason must be "end_turn" (grok 1.x) or "EndTurn" (0.2.x)
+# Answer at .text (.result on 1.x), session id at .sessionId (.session_id on 1.x); .stopReason must be "end_turn" (grok 1.x) or "EndTurn" (0.2.x)
 grok --prompt-file "$SP/brief.md" --cwd "$REPO" -m "$MODEL" --reasoning-effort "$EFFORT" $ACCESS \
   --output-format json > "$SP/grok.json" 2> "$SP/grok.err"
 ```
@@ -178,7 +178,7 @@ Add grok's `total_cost_usd` to the header when it's reported; gemini reports tok
 | Provider | Follow-up |
 |---|---|
 | codex | `codex exec $ACCESS resume <thread_id> --json -c model_reasoning_effort="$EFFORT" -o "$SP/codex-2.md" - < "$SP/followup.md" > "$SP/codex-2.jsonl" 2> "$SP/codex-2.err"` — repeat the first call's `$ACCESS` *before* `resume`: without it a resumed session silently drops `--approve-for-me` to approval policy `never` and loses `-c` overrides like network. Resume has no `-C`, so run it from `$REPO` |
-| grok | `grok --prompt-file "$SP/followup.md" --resume <sessionId> --cwd "$REPO" -m "$MODEL" --reasoning-effort "$EFFORT" $ACCESS --output-format json > "$SP/grok-2.json" 2> "$SP/grok-2.err"` — the sandbox profile is fixed per session, but permission flags are read per process: repeat `$ACCESS` or the follow-up silently loses `--allow` rules and `bypassPermissions` |
+| grok | `grok --prompt-file "$SP/followup.md" --resume <sessionId or session_id> --cwd "$REPO" -m "$MODEL" --reasoning-effort "$EFFORT" $ACCESS --output-format json > "$SP/grok-2.json" 2> "$SP/grok-2.err"` — the sandbox profile is fixed per session, but permission flags are read per process: repeat `$ACCESS` or the follow-up silently loses `--allow` rules and `bypassPermissions`. With no id in the envelope, start a fresh consult: a bare `--resume` picks the most recent session instead |
 | gemini | `(cd "$REPO" && agy -p "$(cat "$SP/followup.md")" --conversation <conversation_id> --model "$MODEL" --effort "$EFFORT" $ACCESS --output-format json > "$SP/gemini-2.json" 2> "$SP/gemini-2.err")` — the mode is read per process, not stored with the conversation: a `plan` session resumed without `--mode plan` wrote the file it had just refused to write. Repeat `$ACCESS` on every follow-up |
 | claude | `SendMessage` to the agent id the Agent call returned |
 
