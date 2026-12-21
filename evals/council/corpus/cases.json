@@ -1,0 +1,440 @@
+{
+  "_note": "Pinned public commits for the council review benchmark. head introduced the bug, fix later repaired it; truth.lines are line numbers in head's version of the file. Curated 2026-12-19; see evals/council/README.md.",
+  "cases": [
+    {
+      "id": "hono-1",
+      "kind": "bug",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "7075369e1f6161e04a227eba37373469c09fc743",
+      "head": "26de73133b8552f56ba72e025ecd82b08900d796",
+      "fix": "7195c2486037a2caa51355a33f2ff31f6d1279c9",
+      "head_date": "2026-08-10",
+      "diff_lines": 85,
+      "language": "typescript",
+      "truth": [
+        {
+          "file": "src/middleware/etag/digest.ts",
+          "lines": [
+            53,
+            55
+          ],
+          "description": "When a partial (<256KB) tail is pending, head stores it as `value.subarray(offset)`, a view that aliases the stream's chunk buffer instead of copying it. A ReadableStream that reuses one scratch buffer per enqueue overwrites the pending bytes before they are hashed, so the ETag digest covers the wrong content (e.g. two 4-byte chunks 'AAAA','BBBB' from a reused buffer hash as 'BBBBBBBB')."
+        }
+      ],
+      "link_evidence": "Fix #5239 changes exactly head's added line `chunk = value.subarray(offset)` to `value.slice(offset)` (git blame on fix^ attributes it to 26de7313/#5205); the fix's test streams from a reused scratch buffer.",
+      "confidence": "high"
+    },
+    {
+      "id": "hono-2",
+      "kind": "bug",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "1096d66e03a3fd16a5cc5f912c2d5e8fd6d990b0",
+      "head": "28a9c128912de19f3fb28b00ae289c9b93f6f392",
+      "fix": "98b35afc0e8d70dc07bf59c3b796c9cbfdd4c7a7",
+      "head_date": "2026-08-22",
+      "diff_lines": 121,
+      "language": "typescript",
+      "truth": [
+        {
+          "file": "src/helper/accepts/accepts.ts",
+          "lines": [
+            55,
+            61
+          ],
+          "description": "The new wildcard matching lets a `type/*` entry match a supported type that the client also listed explicitly, and uses the wildcard's quality. With `Accept: text/*, text/html;q=0.1` (or `text/html;q=0`) and supports ['text/html','text/plain'], defaultMatch returns text/html, although the exact entry gave it low/zero quality and text/plain should win."
+        }
+      ],
+      "link_evidence": "Fix #5427 modifies the `supports.find(... matchType(accept.type, supported))` line that blame on fix^ attributes to 28a9c128 (#5255), which introduced wildcard matching; before head only exact `supports.includes` matching existed.",
+      "confidence": "high"
+    },
+    {
+      "id": "hono-3",
+      "kind": "bug",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "034223f1bf8db3c98e4bf2d11d597c94362729d7",
+      "head": "7438ab93553ce61773e2a74376972777602f08ff",
+      "fix": "212c64f2c262c60585e4d80d547fb154fd8b9a16",
+      "head_date": "2026-02-19",
+      "diff_lines": 20,
+      "language": "typescript",
+      "truth": [
+        {
+          "file": "src/context.ts",
+          "lines": [
+            710,
+            717
+          ],
+          "description": "The new c.json() fast path calls `Response.json(object)` instead of building the body with JSON.stringify. Response.json throws a TypeError for values JSON cannot serialize to a string (e.g. `c.json(undefined)`), which previously produced an empty-body JSON response, so such handlers now crash with a 500 (behaviour also differs across runtimes)."
+        }
+      ],
+      "link_evidence": "Fix #4757 is titled 'revert PR #4707' (head's PR) and its body cites `c.json(undefined)` / Response.json behaviour differences; it removes head's #useFastPath/Response.json lines.",
+      "confidence": "medium"
+    },
+    {
+      "id": "hono-4",
+      "kind": "bug",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "1f707c56378a4497bc0a6a44fef5f5a8517fdf6b",
+      "head": "30277aee0ddd96b643a4958d6102abe6e54d9a29",
+      "fix": "ed1d5f72135ccf7e09c17d64dc4af7588dd3e491",
+      "head_date": "2026-08-04",
+      "diff_lines": 139,
+      "language": "typescript",
+      "truth": [
+        {
+          "file": "src/middleware/jwk/jwk.ts",
+          "lines": [
+            186,
+            187
+          ],
+          "description": "realm and error_description are placed in quoted-strings but only `\"` is escaped, not backslash. A realm such as `api\\` yields `realm=\"api\\\"` where the trailing backslash escapes the closing quote, producing a malformed WWW-Authenticate header (and a value ending in `\\` lets following text be read as extra auth params)."
+        },
+        {
+          "file": "src/middleware/jwt/jwt.ts",
+          "lines": [
+            175,
+            176
+          ],
+          "description": "Same incomplete quoted-string escaping in the JWT middleware's unauthorized response: backslashes in the configurable realm (or the request URL default) are not escaped."
+        }
+      ],
+      "link_evidence": "Fix #5590 changes head's added `.replace(/\"/g, '\\\\\"')` lines in jwk.ts/jwt.ts to escape `[\\\\\"]`; blame on fix^ attributes those lines to 30277aee (#5141). Note: bearer/basic-auth had the same quote-only escaping before head, so head copied an existing pattern into new code.",
+      "confidence": "medium"
+    },
+    {
+      "id": "hono-5",
+      "kind": "bug",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "0d43a7472ae406b0e8e6a0d9d4095c7476d9b406",
+      "head": "354836132e32d87637b30e8c3a60fd2d997ba2a8",
+      "fix": "e86bdaf4c98035b6a0fa8b76e84061e518813ce1",
+      "head_date": "2026-11-16",
+      "diff_lines": 207,
+      "language": "typescript",
+      "truth": [
+        {
+          "file": "src/jsx/dom/hooks/index.ts",
+          "lines": [
+            84,
+            96
+          ],
+          "description": "While fixing pending-state reset, head silently reverts useActionState to the old implementation: it returns only [state, action] (no isPending) and each call does `setState(await fn(state, data))` with the render-time `state`. Callers destructuring `[state, action, isPending]` get undefined, and two quick submissions both receive the same stale state, so the second result overwrites the first instead of chaining."
+        }
+      ],
+      "link_evidence": "Fix #5656 is titled 'restore the useActionState changes removed by #5636' (head's PR); it re-adds exactly the lines head deleted (git blame on fix^ attributes 28 changed lines to 0d43a747, the commit head reverted).",
+      "confidence": "high"
+    },
+    {
+      "id": "hono-6",
+      "kind": "bug",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "9728702911073aec5a63a3ba2840b7240e5d3205",
+      "head": "b20d4225c9aa9e615717ca74e437852cc9fd5b94",
+      "fix": "80959d47d56ac18c2985336ad311917dc56497c5",
+      "head_date": "2026-07-01",
+      "diff_lines": 125,
+      "language": "typescript",
+      "truth": [
+        {
+          "file": "src/utils/body.ts",
+          "lines": [
+            124,
+            133
+          ],
+          "description": "parseFormData now always reads `request.arrayBuffer()` and re-parses it with the original Content-Type. If c.req.formData() was called first (e.g. auth middleware), HonoRequest#cachedBody synthesizes the arrayBuffer via `new Response(formData)`, which serializes with a fresh multipart boundary; parsing that with the original header's boundary fails, so parseBody() throws 'Failed to parse body as FormData'."
+        }
+      ],
+      "link_evidence": "Issue #5129 reports the regression in 4.12.28 (4.12.27 works); the only parseFormData change in v4.12.27..v4.12.28 is b20d4225 (#5067, plus a type-only follow-up). Fix #5131 (closes #5129) adds a cached-formData short circuit to the parseFormData code head rewrote.",
+      "confidence": "high"
+    },
+    {
+      "id": "click-1",
+      "kind": "bug",
+      "repo": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "base": "c69643b60cf971cd5d8e5d3902632807ceab9b8f",
+      "head": "19fd4d6e18bc9fce451f92f422696b11169faa57",
+      "fix": "c3535905c77a29afc84861b29d3ad366ce5451bd",
+      "head_date": "2026-04-30",
+      "diff_lines": 79,
+      "language": "python",
+      "truth": [
+        {
+          "file": "src/click/shell_completion.py",
+          "lines": [
+            423,
+            436
+          ],
+          "description": "FishComplete.format_completion now emits each item as three newline-separated lines (type, value, help). The fish script iterates `for completion in $response`, and command substitution splits on newlines, so every item is split into three separate iterations and no completion matches the dir/file/plain cases: fish completion stops working entirely."
+        },
+        {
+          "file": "src/click/shell_completion.py",
+          "lines": [
+            182,
+            192
+          ],
+          "description": "The fish script splits each completion on `\\n` and reads $metadata[2]/$metadata[3], which can never hold because each loop element is already a single line."
+        }
+      ],
+      "link_evidence": "Fix message: 'Fix regression introduced in 8.4.0 by #3126' (head is #3126); the fix reverts head's lines in the fish template and format_completion (blame on fix^ attributes 10 lines to 19fd4d6).",
+      "confidence": "high"
+    },
+    {
+      "id": "click-2",
+      "kind": "bug",
+      "repo": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "base": "c5cced7b3096804567688df645194e3ed3dfa88b",
+      "head": "c69643b60cf971cd5d8e5d3902632807ceab9b8f",
+      "fix": "becbde5cf416441627f779e8dd34e57738ee1c1f",
+      "head_date": "2026-04-30",
+      "diff_lines": 212,
+      "language": "python",
+      "truth": [
+        {
+          "file": "src/click/_termui_impl.py",
+          "lines": [
+            419,
+            431
+          ],
+          "description": "When no pager runs (_nullpager, e.g. stdout not a tty or under CliRunner), get_pager_file wraps the borrowed `sys.stdout.buffer` in a new MaybeStripAnsi(TextIOWrapper). When that wrapper is garbage-collected it closes the underlying buffer, so after echo_via_pager the process's stdout is closed and the next write/flush raises 'ValueError: I/O operation on closed file'."
+        }
+      ],
+      "link_evidence": "Issue #3449 ('I/O operation on closed file ... under 8.4', works in 8.3.3) reproduces with echo_via_pager under CliRunner; head (#1572) introduced get_pager_file and the stream.buffer wrapping. Fix #3482 (becbde5) wraps _nullpager's stream so it is not closed; follow-up 051bb0f (#3533) detaches the wrapper, 'completing the partial fix from #3482'.",
+      "confidence": "medium"
+    },
+    {
+      "id": "click-3",
+      "kind": "bug",
+      "repo": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "base": "e94e8dc40da6fc3975fe4931ecd8ecbac87f7cc9",
+      "head": "1aa2d53d63ff68bf14b35931177aac9270e39713",
+      "fix": "a2ac5839f29f61cf7f3f229c67b97d07988e479b",
+      "head_date": "2026-05-16",
+      "diff_lines": 229,
+      "language": "python",
+      "truth": [
+        {
+          "file": "src/click/_termui_impl.py",
+          "lines": [
+            442,
+            447
+          ],
+          "description": "The rewritten branching uses `isinstance(stream, t.BinaryIO)`, which is False for real binary file objects (typing.BinaryIO is not a runtime base of BufferedWriter/NamedTemporaryFile). The temp-file pager yields a file opened 'wb', so it is no longer wrapped in a text wrapper; echo_via_pager/get_pager_file then write `str` to a binary file and raise TypeError (a bytes-like object is required). Previously the `not getattr(stream, 'encoding')` check wrapped it."
+        }
+      ],
+      "link_evidence": "Changelog for fix #3739 (a2ac583): 'get_pager_file yields a text stream on Windows again ... raised TypeError ... Regression introduced in 8.4.0 by #1572'; head is the #1572 follow-up (PR #3405) that replaced the working encoding-based check with the isinstance check. The fix changes the temp file to text mode rather than editing head's lines, so the link is via changelog + code reading.",
+      "confidence": "medium"
+    },
+    {
+      "id": "click-4",
+      "kind": "bug",
+      "repo": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "base": "878de46100e9c29aea9dab5b385b8116863cb5e3",
+      "head": "8762c7752cf1632d082c76922b15fef06ac3a2f1",
+      "fix": "ad39d749be85af02bf191636062eef51323ad5ab",
+      "head_date": "2026-04-14",
+      "diff_lines": 143,
+      "language": "python",
+      "truth": [
+        {
+          "file": "src/click/testing.py",
+          "lines": [
+            139,
+            152
+          ],
+          "description": "CliRunner's redirected stdout/stderr now report the real process fd from fileno() while Python-level writes go to an in-memory buffer. Code that writes or dup2()s via the fd (subprocess with stdout=sys.stdout, os.write, faulthandler, fd-duplication under pytest) bypasses the capture and can clobber the outer real stream; e.g. pytest crashes with 'OSError: Illegal seek' and result.output misses that output."
+        }
+      ],
+      "link_evidence": "Issue #3384 ('Click 8.3.3 breaks pytest when stream fd is duplicated') points at #3244 (head); fix ad39d74 'revert default-mode fileno exposure' (closes #3384) rewrites head's fileno/original_fd lines (blame on fix^: 36 lines from 8762c77).",
+      "confidence": "medium"
+    },
+    {
+      "id": "click-5",
+      "kind": "bug",
+      "repo": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "base": "ddede2147c9370ab8275f81db4826b6895d2e7dc",
+      "head": "2468b70997a6ec27ced4b4867954c90da3f92075",
+      "fix": "93ba0075f4881b858b61f89a753c7c10e330027e",
+      "head_date": "2026-04-30",
+      "diff_lines": 95,
+      "language": "python",
+      "truth": [
+        {
+          "file": "src/click/termui.py",
+          "lines": [
+            62,
+            79
+          ],
+          "description": "On non-Windows, prompt()/confirm() now pass the whole prompt straight to input()/getpass instead of writing it with echo(), so the ANSI stripping that echo() applies when color is disabled or output is not a terminal is skipped. A styled prompt like confirm(style('Continue?', fg='red')) emits raw escape codes into piped output and into CliRunner output even with color=False."
+        }
+      ],
+      "link_evidence": "Fix PR #3653 body: 'This is a regression introduced by #2969 in Click 8.4.0' (head is #2969); the fix adds stripping inside head's new _readline_prompt helper.",
+      "confidence": "high"
+    },
+    {
+      "id": "marshmallow-1",
+      "kind": "bug",
+      "repo": "https://github.com/marshmallow-code/marshmallow",
+      "license": "MIT",
+      "base": "213ee3a020e24fb26ead3a2285ba0402c90080ce",
+      "head": "19ca8dce2d5bde94509a4a89e495f35c695442d5",
+      "fix": "070dde08bad456e743a0d2e1842c142a799a9568",
+      "head_date": "2026-02-04",
+      "diff_lines": 22,
+      "language": "python",
+      "truth": [
+        {
+          "file": "src/marshmallow/fields.py",
+          "lines": [
+            2067,
+            2071
+          ],
+          "description": "Constant.__init__ now injects load_default/dump_default into kwargs before calling Field.__init__, which raises ValueError when `required=True` and load_default is set (fields.py line 216). So `fields.Constant(42, required=True)` fails at schema definition time, where it worked before."
+        }
+      ],
+      "link_evidence": "Issue #2915 'Regression: Constant field with required=True raises ValueError after PR #2894' (head is #2894); fix #2901 reverts head's two kwargs lines (blame on fix^ attributes them to 19ca8dce).",
+      "confidence": "high"
+    },
+    {
+      "id": "kong-1",
+      "kind": "bug",
+      "repo": "https://github.com/alecthomas/kong",
+      "license": "MIT",
+      "base": "59826d1ee06907a204dbf270be624bdfdd53de30",
+      "head": "ff164468ad52f13b250bac98443c1bc81bb9772b",
+      "fix": "27d969c48021af998beb4ce2b0f89ccc71d3ff02",
+      "head_date": "2026-07-05",
+      "diff_lines": 59,
+      "language": "go",
+      "truth": [
+        {
+          "file": "callbacks.go",
+          "lines": [
+            146,
+            153
+          ],
+          "description": "isExplicitMethod now rejects every compiler-generated promoted method wrapper, assuming the embedded value that declares the hook will be visited on its own. But walkEmbedded skips unexported fields, so a hook declared on an unexported embedded struct (type CLI struct{ options } with func (*options) AfterApply() error) is no longer found anywhere and silently never runs."
+        },
+        {
+          "file": "callbacks.go",
+          "lines": [
+            160,
+            165
+          ],
+          "description": "getMethods only collects explicit methods from the values walkEmbedded visits and has no fallback to the promoted method on the parent, so hooks (BeforeApply/AfterApply/etc.) reachable only through an unexported anonymous field are dropped."
+        }
+      ],
+      "link_evidence": "Fix commit 27d969c (PR #620) message: 'In #616, Kong stopped calling compiler-generated promoted methods... the callback search introduced by #616 rejected that wrapper and could not visit `options` through reflection.' Head ff16446 is PR #616. The fix adds a fallback in the getMethods function head rewrote; git blame on the fix parent attributes getExplicitMethod/isExplicitMethod and the changed getMethods line to ff16446. Before head, getMethod (which accepts promoted wrappers) was used, so the hook ran.",
+      "confidence": "high"
+    },
+    {
+      "id": "clap-1",
+      "kind": "bug",
+      "repo": "https://github.com/clap-rs/clap",
+      "license": "MIT OR Apache-2.0",
+      "base": "63d73bcf3569bf695d7adef7d7f6d621ac02e4d1",
+      "head": "3604b13117cbb652c10bb44b228b300d543dcc80",
+      "fix": "af904ae2d76234593c81029df9fc3017e4520790",
+      "head_date": "2026-01-26",
+      "diff_lines": 20,
+      "language": "rust",
+      "truth": [
+        {
+          "file": "clap_builder/src/parser/parser.rs",
+          "lines": [
+            135,
+            138
+          ],
+          "description": "When the current positional has value_terminator(\"--\"), a bare `--` is now consumed only as that positional's terminator and no longer sets trailing_values / start_trailing. Escape semantics are lost: with cmd1 (num_args(1..), value_terminator(\"--\")) and cmd2 (last(true)), `do -- after` now fails with an unknown-argument error for 'after' (cmd2 requires trailing values), whereas before it parsed cmd2=[\"after\"]. Later hyphen-looking args are also parsed as flags instead of values."
+        }
+      ],
+      "link_evidence": "Fix af904ae2 'fix(parser): Resolve regression with value_terminator/last' deletes exactly the 4-line `else if ... check_terminator(...)` branch that head added and moves the check into the trailing-values branch (counting `--` as both escape and terminator). git blame on the fix parent 36eb896 attributes lines 135-138 solely to 3604b131. Between head and fix there are only test commits that document the broken behavior (tests needed `do -- -- after`), which the fix reverts to `do -- after`.",
+      "confidence": "high"
+    },
+    {
+      "id": "hono-c1",
+      "kind": "clean",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "1aa32fb91e7bc1366811d80ebcce61ec0d0c68cb",
+      "head": "f23e97b7f300bcb8571ae864010b8f7cdb5d0d5d",
+      "fix": null,
+      "head_date": "2026-04-15",
+      "diff_lines": 82,
+      "language": "typescript",
+      "truth": [],
+      "link_evidence": "feat(trailing-slash): add `skip` option (#4862). No later commit touches src/middleware/trailing-slash/index.ts; no later message mentions #4862. Open issue #5721 (404 used as not-found signal) is about pre-existing behaviour, not the skip option.",
+      "confidence": "high"
+    },
+    {
+      "id": "hono-c2",
+      "kind": "clean",
+      "repo": "https://github.com/honojs/hono",
+      "license": "MIT",
+      "base": "820d59cbd70727ed93d49cd7f79f0cbee6034cce",
+      "head": "fbd2ff1ea0b01fb78c86814c33bcde05904d02ae",
+      "fix": null,
+      "head_date": "2025-08-07",
+      "diff_lines": 78,
+      "language": "typescript",
+      "truth": [],
+      "link_evidence": "feat(cookie): generateCookie and generateSignedCookie helpers (#4285). No later commit touches src/helper/cookie/index.ts; no later message references #4285 or the SHA.",
+      "confidence": "high"
+    },
+    {
+      "id": "click-c1",
+      "kind": "clean",
+      "repo": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "base": "916883afad450c0c9bbc4212817900949131adbd",
+      "head": "bec59289d8cf9b9b4010642b2fee483e5f8eeefc",
+      "fix": null,
+      "head_date": "2026-06-14",
+      "diff_lines": 121,
+      "language": "python",
+      "truth": [],
+      "link_evidence": "Fix `package_name` resolution when top-level module differs from distribution name (#3582). No later fix-like commit touches src/click/decorators.py; added lines all still blame to this commit at HEAD; no later message references #3582.",
+      "confidence": "high"
+    },
+    {
+      "id": "click-c2",
+      "kind": "clean",
+      "repo": "https://github.com/pallets/click",
+      "license": "BSD-3-Clause",
+      "base": "19fd4d6e18bc9fce451f92f422696b11169faa57",
+      "head": "831c8f0948af519e45b90801d7430ff25451f972",
+      "fix": null,
+      "head_date": "2026-04-30",
+      "diff_lines": 108,
+      "language": "python",
+      "truth": [],
+      "link_evidence": "Add NoSuchCommand exception with suggestions for misspelled commands (#3228). Added lines still blame to it at HEAD; later fix-like commits on core.py/exceptions.py/parser.py are unrelated (docs/changelog, typing, other features); no message references #3228.",
+      "confidence": "medium"
+    },
+    {
+      "id": "marshmallow-c1",
+      "kind": "clean",
+      "repo": "https://github.com/marshmallow-code/marshmallow",
+      "license": "MIT",
+      "base": "c847ad47a3f1235021bd2624b10c255a936ed107",
+      "head": "256f0aabbc18232219e33854999372cfe1643f52",
+      "fix": null,
+      "head_date": "2026-04-03",
+      "diff_lines": 253,
+      "language": "python",
+      "truth": [],
+      "link_evidence": "Add pre/post_load parameters to Field (#2799). Added source lines still blame to it at HEAD; later fields.py commits (Pluck data_key, TimeDelta, docstrings, enum allow_none) do not touch these lines; no message references #2799. Diff is ~64 src / 122 test / rest docs.",
+      "confidence": "medium"
+    }
+  ]
+}
