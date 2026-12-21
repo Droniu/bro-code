@@ -21,7 +21,7 @@ The models still run as you, with network access. A seat that goes looking throu
 
 ## How a run is scored
 
-Every case-run executes `/council review --deep` once. That run's artifacts are scored at seven stages:
+Every case-run executes `/council review --deep` once. That run's artifacts are scored at nine stages:
 
 | Stage | Source |
 |---|---|
@@ -29,6 +29,8 @@ Every case-run executes `/council review --deep` once. That run's artifacts are 
 | `union` | the deduplicated union the chair built |
 | `post_refutation` | the union minus findings the `--deep` round refuted |
 | `final` | what the chair's final report kept |
+| `agreed` | union findings raised by 2 or more model families |
+| `final_agreed` | final-report findings raised by 2 or more model families |
 
 A single-seat stage stands in for running that model alone. The comparison is fair on findings but not on cost. Non-deep chair synthesis is not measured directly. A seat counts only in runs where it answered: when the chair's roster marks it degraded, absent, or out of quota, or its output carries a failure signal, it is left out of that run's seat stage.
 

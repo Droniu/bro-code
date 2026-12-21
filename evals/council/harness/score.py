@@ -41,7 +41,11 @@ from common import (RESULTS_DIR, RUNS_DIR, SEATS, extract_seat, fixture_dir, git
                     load_cases, load_report, norm_path, repo_cache, seat_file, select_cases)
 
 WINDOW = 5
-STAGES = [f"seat:{s}" for s in SEATS] + ["union", "post_refutation", "final"]
+STAGES = [f"seat:{s}" for s in SEATS] + ["union", "post_refutation", "final",
+                                          "agreed", "final_agreed"]
+# agreed / final_agreed: what the union and the final report would be if the
+# council reported only findings raised independently by two or more families.
+# Derived from the same run, so they cost no extra sessions or judge calls.
 LABELS = ("tp", "fp", "plausible", "unclear", "unjudged")
 
 Classifier = Callable[[dict, dict], dict]
@@ -78,6 +82,8 @@ def load_run(run_dir: Path, case: dict | None = None) -> dict | None:
     stages["union"] = union
     stages["post_refutation"] = [f for f in union if f.get("refuted") is not True]
     stages["final"] = [f for f in union if f.get("chair_verdict") == "keep"]
+    stages["agreed"] = [f for f in union if len(set(f.get("sources") or [])) >= 2]
+    stages["final_agreed"] = [f for f in stages["final"] if len(set(f.get("sources") or [])) >= 2]
     for findings in stages.values():
         for f in findings or []:
             f["file"] = norm_path(str(f.get("file", "")), roots,
