@@ -24,6 +24,13 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 - Gemini was dropped from a run when it answered the start-up test with a plan
   document instead of a plain reply.
+- One model that never delivered its ideas blocked the whole run. `plan
+  --without <model>` goes on with the others.
+- Variants can borrow from another direction with `--with <letter>`. Before, the
+  builder was told about the other direction but could not see it.
+- Stopping a run also stops the model CLIs it started.
+- A saved effort that a model lacks becomes the nearest level, not the highest.
+- Screenshots no longer follow the computer's light or dark setting.
 
 ### 0.1.0 — 2027-01-01
 

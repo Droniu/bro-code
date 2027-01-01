@@ -85,7 +85,7 @@ This pairs ideas with skills, fetches the skills' Markdown on first use, and wri
 - run `$STUDIO build $RUN` in the background for Codex and Gemini
 - launch the listed Claude builds as Agents, **two at a time**, one per prompt file, with the roster's `model` and `effort` passed explicitly: *"Read `<prompt.md>` and do what it says. Work only inside its directory."*
 
-`$STUDIO status $RUN` shows what is finished. Rerun `build` once for failures. If it fails again, carry on with what exists and say what is missing and why. A usage limit means the run can be resumed later with the same `$RUN`.
+`$STUDIO status $RUN` shows what is finished. Rerun `build` once for failures. If it fails again, carry on with what exists and say what is missing and why. A usage limit means the run can be resumed later with the same `$RUN`. If a model never delivered its ideas, `plan` refuses; go on with `$STUDIO plan $RUN --without gemini`, and say so.
 
 ## 4. Blind gallery
 
@@ -115,7 +115,7 @@ $STUDIO pick $RUN <letter>
 $STUDIO variants $RUN <letter> --note "<what they liked or disliked, in their words>"
 ```
 
-`pick` reveals the maker and records the choice. Offer the variants (bolder lead, refined UI, stripped back), which stay with the winning model and skill. Build and `shoot` them as in step 3, run `gallery` again, and let the user choose. If they want parts of two directions combined, such as one's hero with another's UI, put that in `--note`.
+`pick` reveals the maker and records the choice. Offer the variants (bolder lead, refined UI, stripped back), which stay with the winning model and skill. Build and `shoot` them as in step 3, run `gallery` again, and let the user choose. If they want parts of two directions combined, such as one's hero with another's UI, add `--with <other letter>` and say in `--note` what to take from it.
 
 If none of them lands, ask what is wrong with the closest one, add it to the brief as a requirement, and start a new run.
 

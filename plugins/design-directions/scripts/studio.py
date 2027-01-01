@@ -45,6 +45,7 @@ PER_PROVIDER = {"full": 6, "quick": 2}
 BUILDS_AT_ONCE = 2  # per provider: subscriptions meter bursts
 CALL_TIMEOUT = 25 * 60
 EFFORT = "high"
+LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
 MIN_BYTES = 1500
 PIECES = ("lead", "ui")  # every direction is a bold lead piece plus a calm working screen
 # An audit run (audit.py) has one piece per mockup and lists it in run.json.
@@ -261,6 +262,26 @@ def png_done(path):
         return False
 
 
+RUNNING = set()  # process groups to stop if this script is stopped
+
+
+def kill_group(pid):
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):  # nothing left, or only zombies (macOS)
+        pass
+
+
+def stop_children_when_stopped():
+    """A model CLI left behind would keep spending quota and editing files."""
+    def stop(signum, _):
+        for pid in list(RUNNING):
+            kill_group(pid)
+        os._exit(128 + signum)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+
 def run(cmd, cwd, stdin=None, timeout=CALL_TIMEOUT, until=None):
     """Run a CLI in its own process group and stop whatever it leaves behind.
 
@@ -273,20 +294,21 @@ def run(cmd, cwd, stdin=None, timeout=CALL_TIMEOUT, until=None):
         fin.write((stdin or "").encode())
         fin.seek(0)
         p = subprocess.Popen(cmd, cwd=cwd, stdin=fin, stdout=out, stderr=err, start_new_session=True)
+        RUNNING.add(p.pid)
         deadline, code = time.monotonic() + timeout, None
-        while code is None:
-            try:
-                code = p.wait(0.2 if until else timeout)
-            except subprocess.TimeoutExpired:
-                if until and until():
-                    code = 0
-                elif time.monotonic() >= deadline:
-                    code = 124
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):  # nothing left, or only zombies (macOS)
-            pass
-        p.wait()
+            while code is None:
+                try:
+                    code = p.wait(0.2 if until else timeout)
+                except subprocess.TimeoutExpired:
+                    if until and until():
+                        code = 0
+                    elif time.monotonic() >= deadline:
+                        code = 124
+        finally:
+            kill_group(p.pid)
+            p.wait()
+            RUNNING.discard(p.pid)
         out.seek(0)
         err.seek(0)
         text = err.read().decode(errors="replace")
@@ -358,11 +380,18 @@ def add_run_args(c):
 
 
 def pick_effort(entry):
-    efforts = entry.get("efforts")
-    want = entry.get("effort") or EFFORT
+    """The wanted effort, or the nearest one the model has (the lower of two)."""
+    efforts, want = entry.get("efforts"), entry.get("effort") or EFFORT
+    if entry.get("provider") == "claude":
+        efforts = ["low", "medium", "high", "xhigh", "max"]  # what the Agent tool takes
     if efforts is None:
         return None if entry.get("provider") == "gemini" else want
-    return want if want in efforts else (efforts[-1] if efforts else None)
+    if want in efforts or not efforts:
+        return want if efforts else None
+    known = [e for e in efforts if e in LEVELS]
+    if want not in LEVELS or not known:
+        return efforts[0]
+    return min(known, key=lambda e: (abs(LEVELS.index(e) - LEVELS.index(want)), LEVELS.index(e)))
 
 
 def start_run(a, **extra):
@@ -429,7 +458,7 @@ def cmd_init(a):
 
 # --- ideas ----------------------------------------------------------------
 
-def parse_ideas(text, n, who):
+def parse_ideas(text, n, who, all_of_them=False):
     """Accept the schema'd object, tolerating prose or a code fence around it."""
     dec = json.JSONDecoder()
     for m in re.finditer(r"\{", text):
@@ -443,7 +472,9 @@ def parse_ideas(text, n, who):
                   and all(isinstance(i.get(k), str) and i[k].strip() for k in IDEA_FIELDS)]
             if len(ok) < n:
                 raise ValueError("%s gave %d complete ideas, needed %d" % (who, len(ok), n))
-            return [{k: i[k].strip() for k in IDEA_FIELDS} for i in ok[:n]]
+            if all_of_them and len(ok) < len(ideas):
+                raise ValueError("%s has an idea with missing fields" % who)
+            return [{k: i[k].strip() for k in IDEA_FIELDS} for i in (ok if all_of_them else ok[:n])]
     raise ValueError("%s gave no ideas JSON" % who)
 
 
@@ -485,7 +516,10 @@ def all_ideas(rd):
     for p in PROVIDERS:
         f = rd / "ideas" / (p + ".json")
         if f.exists():
-            out[p] = load(f)["ideas"]
+            try:
+                out[p] = parse_ideas(f.read_text(), 1, f.name, all_of_them=True)
+            except ValueError as e:
+                die(str(e))
     return out
 
 
@@ -604,20 +638,29 @@ def cmd_plan(a):
     if (rd / "plan.json").exists():
         die("already planned; start a new run to change the ideas")
     ideas, per = all_ideas(rd), cfg["per_provider"]
+    # The ideas were asked for at these volumes, so they stay when a model is left out.
+    volume = {p: registers(cfg, p) for p in cfg["roster"]}
+    left_out = list(dict.fromkeys(p for p in (a.without or "").split(",") if p))
+    if any(p not in cfg["roster"] for p in left_out) or len(left_out) == len(cfg["roster"]):
+        die("--without takes models of this run (%s), and at least one has to stay" % ", ".join(cfg["roster"]))
+    for p in left_out:
+        cfg["dropped"][p] = "left out at the plan step"
+        del cfg["roster"][p]
     for p in cfg["roster"]:
         try:
             ideas[p] = parse_ideas(json.dumps({"ideas": ideas.get(p, [])}), per, p)
         except ValueError as e:
-            die(str(e))
+            die("%s\nrerun `ideas`, or go on with `plan --without %s`" % (e, p))
     cells = assign(list(cfg["roster"]), per, list(SKILLS))
     labels = list(string.ascii_uppercase[:len(cells)])
     random.SystemRandom().shuffle(labels)
     builds = []
     for (p, n, skill), label in zip(cells, labels):
         b = {"id": "%s-%d" % (p, n + 1), "label": label, "provider": p, "skill": skill,
-             "register": registers(cfg, p)[n], "idea": ideas[p][n], "round": 1}
+             "register": volume[p][n], "idea": ideas[p][n], "round": 1}
         write_build(rd, cfg, b, b["idea"])
         builds.append(b)
+    save(rd / "run.json", cfg)
     save(rd / "plan.json", builds)
     print("%d directions planned, each a lead piece and a UI screen" % len(builds))
     print_claude_work(rd, builds)
@@ -625,12 +668,12 @@ def cmd_plan(a):
 
 # --- build ----------------------------------------------------------------
 
-def check_html(path):
+def check_html(path, smallest=MIN_BYTES):
     """Return (problem, warnings) for a finished mockup."""
     if not path.exists():
         return "not built", []
     t = path.read_text(errors="replace")
-    if len(t) < MIN_BYTES or "</html>" not in t.lower():
+    if len(t) < smallest or "</html>" not in t.lower():
         return "incomplete file (%d bytes)" % len(t), []
     urls = re.findall(r"""(?:src|href)\s*=\s*["']?(https?:[^"'\s>]+)|url\(\s*["']?(https?:[^"')]+)""", t)
     hosts = {re.sub(r"https?://([^/]+).*", r"\1", a or b) for a, b in urls}
@@ -649,11 +692,13 @@ def check_build(d):
     warnings = []
     # A redesign starts as a copy of the live page, so the file alone proves
     # nothing: the builder writes changes.md when it is done.
-    if (d / "now.png").exists() and not (d / "changes.md").exists():
+    redesign = (d / "now.png").exists()
+    original = not redesign and "ui" in pieces_of(d.parent.parent) and len(pieces_of(d.parent.parent)) == 1
+    if redesign and not (d / "changes.md").exists():
         return "not finished (no changes.md)", []
     for piece in pieces_of(d.parent.parent):
         f = d / (piece + ".html")
-        problem, warn = check_html(f)
+        problem, warn = check_html(f, 0 if original else MIN_BYTES)
         if problem:
             return "%s.html: %s" % (piece, problem), []
         warnings += ["%s.html %s" % (piece, w) for w in warn]
@@ -674,7 +719,7 @@ def print_claude_work(rd, builds):
 def cmd_build(a):
     rd, cfg = a.run, load(a.run / "run.json")
     builds = load(rd / "plan.json")
-    todo = [b for b in builds if b["provider"] != "claude"
+    todo = [b for b in builds if b["provider"] not in ("claude", "original")
             and check_build(rd / "builds" / b["id"])[0]]
     lock, misses = threading.Lock(), {}
 
@@ -685,6 +730,11 @@ def cmd_build(a):
                 print("%s skipped: two failures in a row, likely the %s quota" % (b["id"], p), flush=True)
                 return False
         seat = cfg["roster"][p]
+        if (d / "now.png").exists():  # a redesign starts from the real page, not from a failed attempt
+            (d / "changes.md").unlink(missing_ok=True)
+            (d / "ui.html").unlink(missing_ok=True)
+            if (d / "now.html").exists():
+                shutil.copyfile(d / "now.html", d / "ui.html")
         answer, err = ask(p, seat["model"], seat["effort"], (d / "prompt.md").read_text(), d, write=True)
         problem = check_build(d)[0]
         with lock:
@@ -724,8 +774,10 @@ def find_chrome():
     die("no Chrome, Chromium or Edge found; set CHROME_PATH")
 
 
-def screenshot(chrome, page, shot, w, h):
-    """Save what a w x h window shows of an HTML file. True if it worked."""
+def screenshot(chrome, page, shot, w, h, dark=False):
+    """Save what a w x h window shows of an HTML file. True if it worked.
+
+    The theme is always set: otherwise it follows the computer's own."""
     shot.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         # Chrome clamps narrow windows, so a phone viewport goes in a frame.
@@ -735,7 +787,7 @@ def screenshot(chrome, page, shot, w, h):
         run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
              "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (w, h),
              "--force-device-scale-factor=%d" % (2 if w < 800 else 1),
-             "--force-prefers-reduced-motion", "--virtual-time-budget=6000", "--screenshot=%s" % shot.resolve(), frame.as_uri()],
+             "--force-prefers-reduced-motion", "--blink-settings=preferredColorScheme=%d" % (0 if dark else 1), "--virtual-time-budget=6000", "--screenshot=%s" % shot.resolve(), frame.as_uri()],
             tmp, timeout=60, until=lambda: png_done(shot))
     return png_done(shot)
 
@@ -743,6 +795,7 @@ def screenshot(chrome, page, shot, w, h):
 def cmd_shoot(a):
     rd, cfg, chrome = a.run, load(a.run / "run.json"), find_chrome()
     builds = load(rd / "plan.json")
+    os.environ["CHROME_PATH"] = chrome  # for capture.mjs
     (rd / "shots").mkdir(exist_ok=True)
 
     def go(job):
@@ -753,13 +806,13 @@ def cmd_shoot(a):
         # A copy under the blind label, so no path gives the maker away.
         page = rd / "mockups" / b["label"] / (piece + ".html")
         w, h = (b.get("w", cfg["w"]), b.get("h", cfg["h"])) if piece == "ui" else (cfg["lead_w"], cfg["lead_h"])
-        if not screenshot(chrome, page, rd / "shots" / (name + ".png"), w, h):
+        if not screenshot(chrome, page, rd / "shots" / (name + ".png"), w, h, b.get("dark", False)):
             return name, "screenshot failed"
         if b.get("full"):  # an audited page that is longer than the window
             full = rd / "shots" / (b["label"] + "-full.png")
             full.unlink(missing_ok=True)
             run(["node", str(HERE / "capture.mjs"), page.as_uri(), str(full), "--full", "--wait", "500",
-                 "--viewport", "%dx%d" % (w, h)], rd, timeout=70)
+                 "--viewport", "%dx%d" % (w, h)] + (["--dark"] if b.get("dark") else []), rd, timeout=70)
             if not png_done(full):
                 return name, "no picture of the whole page"
         return name, None
@@ -874,6 +927,9 @@ def cmd_variants(a):
     source = rd / "builds" / parent["id"]
     if check_build(source)[0]:
         die("mockup %s was never built" % parent["label"])
+    other = by_label(builds, a.other) if a.other else None
+    if other and (other is parent or check_build(rd / "builds" / other["id"])[0]):
+        die("--with takes another finished direction")
     rnd = max(b["round"] for b in builds) + 1
     for n, (axis, how) in enumerate(VARIANT_AXES, 1):
         b = {"id": "%s-v%d" % (parent["id"], n), "label": "%s%d" % (parent["label"], n), "note": axis,
@@ -884,8 +940,14 @@ def cmd_variants(a):
                  "identity (palette, type, signature element, imagery) and changes one thing.\n%s\n" % how)
         if a.note:
             extra += "The client's reaction to it: %s\n" % a.note
+        if other:
+            extra += ("They also want something from another direction, \"%s\" (%s): read `other-lead.html` and "
+                      "`other-ui.html`. Take what their reaction asks for and make it belong to the chosen one.\n"
+                      % (other["idea"]["name"], other["idea"]["reference"]))
         write_build(rd, cfg, b, parent["idea"], extra)
         for piece in PIECES:
+            if other:
+                shutil.copyfile(rd / "builds" / other["id"] / (piece + ".html"), rd / "builds" / b["id"] / ("other-%s.html" % piece))
             shutil.copyfile(source / (piece + ".html"), rd / "builds" / b["id"] / ("picked-%s.html" % piece))
         builds.append(b)
     save(rd / "plan.json", builds)
@@ -933,12 +995,16 @@ def main():
         c.set_defaults(fn=fn)
         if name == "ideas":
             c.add_argument("--redo", nargs="+", metavar="PROVIDER:N,N")
+        if name == "plan":
+            c.add_argument("--without", metavar="PROVIDERS", help="go on without these models, comma-separated")
         if name in ("pick", "variants"):
             c.add_argument("label")
         if name == "variants":
             c.add_argument("--note", help="what the user liked or disliked")
+            c.add_argument("--with", dest="other", metavar="LABEL", help="another direction to borrow from")
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
     a = ap.parse_args()
+    stop_children_when_stopped()
     a.fn(a)
 
 

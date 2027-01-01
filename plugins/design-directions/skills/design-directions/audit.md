@@ -15,17 +15,17 @@ $AUDIT screen $RUN <name> --shot <file.png> --kind ui --purpose "..."
 ```
 
 - Repeat the roster to the user, and say which models are not running and why.
-- `--kind` is `ui` for a working screen and `marketing` for a page that has to win someone over. They are judged differently. Use `--viewport 390x844` for phones, `--dark` for dark mode, and a longer `--wait` for slow data.
+- `--kind` is `ui` for a working screen and `marketing` for a page that has to win someone over. They are judged differently. Use `--viewport 390x844` for phones, `--dark` when the audience mostly sees dark mode (light is the default, whatever this computer uses), and a longer `--wait` for slow data.
 - `--url` saves a static copy that the redesigns start from. Look at `live.png`, `copy.png` and `full.png` in `$RUN/screens/<name>/`. If the copy differs visibly, or a picture caught a spinner, a banner or an empty list, fix that first: reviewers will report it as a design problem.
 - `--shot` is for native apps and anything that cannot be opened. Redesigns are then rebuilt from the picture and are less exact.
-- **Behind a login**: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/capture.mjs" <address> --login` in the background. It opens a separate browser profile; the user signs in there and quits it. Never ask for a password or token.
+- **Behind a login**: run `$AUDIT login <address>` in the background. It opens a separate browser profile; the user signs in there and quits the whole browser, not only the window. The sign-in stays on this computer, in that profile. Never ask for a password or token.
 - Screenshots and page text go to OpenAI and Google when those models run. Use a demo account, not real customer data, and say so before the first review.
 
 Write `$RUN/brief.md`: the product, who uses these screens and how often, and above all **what is deliberate**: brand rules, density, conventions, things already tried and rejected. Look for these in the project's design docs. Without this, reviewers report decisions as mistakes. If code helps, copy the few relevant files, never secrets, to `$RUN/source/`.
 
 ## 2. Reviews
 
-Run `$AUDIT review $RUN` in the background. At the same time launch one Agent (`model` and `effort` from the roster): *"Read `$RUN/reviews/claude/prompt.md` and answer it. Look at nothing outside its directory. Write only the JSON to `$RUN/reviews/claude.json`."* Then `$AUDIT reviews $RUN` prints them together. A call that hangs for more than half an hour lost its connection, usually because the computer slept: stop it and run `review` again, which keeps the finished ones.
+Run `$AUDIT review $RUN` in the background. At the same time launch one Agent (`model` and `effort` from the roster): *"Read `$RUN/reviews/claude/prompt.md` and answer it. Look at nothing outside its directory. Write only the JSON to `$RUN/reviews/claude.json`."* Then `$AUDIT reviews $RUN` prints them together. A call that hangs for more than half an hour lost its connection, usually because the computer slept: stop it and run `review` again, which keeps the finished ones. Capturing a screen again, or adding one, clears the reviews.
 
 Each model reviews with a different design skill. They are told to start from "leave", but reviewers still like finding things, so the next step is yours.
 

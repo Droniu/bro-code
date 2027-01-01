@@ -32,6 +32,8 @@ class Cells(unittest.TestCase):
             self.assertEqual({c[2] for c in full if c[0] == p}, set(studio.SKILLS))
         quick = audit.cells("rework", studio.PROVIDERS, True, 2)
         self.assertEqual({c[1] for c in quick}, set(audit.LEVELS))
+        for turn in range(3):  # a lone model must not answer a rework with a polish
+            self.assertNotEqual(audit.cells("rework", ["claude"], True, turn)[0][1], "polish")
 
     def test_polish_stays_polish(self):
         self.assertEqual([c[1] for c in audit.cells("polish", studio.PROVIDERS, False, 0)], ["polish"] * 3)
@@ -44,11 +46,14 @@ class ParseReview(unittest.TestCase):
 
     def test_rejects_gaps(self):
         bad = [[verdict("home", "great")], [verdict("other", "leave")], [verdict("home", "leave")] * 2,
-               [verdict("home", "polish", [dict(FINDING, cost="")])],
+               [verdict("home", "polish", [dict(FINDING, cost="")])], [verdict("home", "polish", ["Grey button"])],
+               [dict(verdict("home", "leave"), keep="The logo")],
                [verdict("home", "polish", [FINDING], [{"level": "huge", "pitch": "x"}])]]
         for screens in bad:
             with self.assertRaises(ValueError):
                 audit.parse_review(json.dumps({"screens": screens}), ["home"], "x")
+        empty = dict(verdict("home", "leave"), findings=None)
+        self.assertEqual(audit.parse_review(json.dumps({"screens": [empty]}), ["home"], "x")[0]["findings"], [])
 
 
 class Cli(unittest.TestCase):
@@ -143,6 +148,52 @@ class Cli(unittest.TestCase):
 
         studio.save(self.rd / "ranking.json", {"list": [{"version": "2Z"}]})
         self.assertIn("not ready", self.call("audit", "gallery", self.rd, code=1))
+
+    def test_a_failed_second_try_keeps_the_first_capture(self):
+        live = self.rd / "screens/home/live.png"
+        self.call("audit", "screen", self.rd, "home", "--shot", self.tmp / "no.png", "--kind", "ui", "--purpose", "x", code=1)
+        self.assertEqual(live.read_bytes(), b"png")
+        self.call("audit", "screen", self.rd, "home", "--shot", live, "--kind", "ui", "--purpose", "x")
+        self.assertEqual(live.read_bytes(), b"png")
+
+    def test_changed_screens_clear_old_reviews(self):
+        (self.rd / "reviews").mkdir()
+        studio.save(self.rd / "reviews/claude.json", {"screens": []})
+        self.call("audit", "screen", self.rd, "new", "--shot", self.tmp / "s.png", "--kind", "ui", "--purpose", "x")
+        self.assertFalse((self.rd / "reviews").exists())
+
+    def test_a_plan_that_broke_off_can_be_repeated(self):
+        self.findings(verdict("home", "polish", [FINDING]), verdict("list", "polish", [FINDING]))
+        shot = self.rd / "screens/list/live.png"
+        shot.rename(self.tmp / "away.png")
+        self.call("audit", "plan", self.rd, code=1)
+        (self.tmp / "away.png").rename(shot)
+        self.assertIn("6 mockups", self.call("audit", "plan", self.rd))
+
+    def test_only_gemini_is_told_that_it_has_no_shell(self):
+        script = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import audit\n"
+                  "for p in ('codex', 'gemini'): audit.review_dir(Path(sys.argv[2]), p)")
+        subprocess.run([sys.executable, "-B", "-c", script, str(SCRIPTS), str(self.rd)], env=self.env, check=True)
+        self.assertIn("no shell", (self.rd / "reviews/gemini/prompt.md").read_text())
+        self.assertNotIn("no shell", (self.rd / "reviews/codex/prompt.md").read_text())
+
+    def test_a_retry_starts_from_the_real_page_and_skips_the_original(self):
+        (self.rd / "screens/list/ui.html").write_text("<html><body>tiny</body></html>")
+        (self.rd / "screens/list/assets").mkdir()
+        self.findings(verdict("home", "leave"), verdict("list", "polish", [FINDING]))
+        cfg = studio.load(self.rd / "run.json")
+        cfg["roster"].pop("codex")
+        studio.save(self.rd / "run.json", cfg)
+        self.call("audit", "plan", self.rd)
+        self.assertIn("list-original ready", self.call("studio", "status", self.rd))
+        bins = self.tmp / "bin"
+        bins.mkdir()
+        (bins / "agy").write_text("#!/bin/sh\ncat ui.html >> ../../seen.txt\necho broken > ui.html\nexit 1\n")
+        (bins / "agy").chmod(0o755)
+        self.env["PATH"] = "%s%s%s" % (bins, os.pathsep, self.env["PATH"])
+        for _ in range(2):
+            self.call("studio", "build", self.rd, code=1)
+        self.assertEqual((self.rd / "seen.txt").read_text().count("tiny"), 2)
 
     def test_other_runs_are_refused(self):
         studio.save(self.rd / "run.json", {"slug": "demo"})

@@ -8,6 +8,7 @@ whose build, status, shoot and pick also work on an audit run.
 
   init      create a run directory, smoke-test the model CLIs, print the roster
   screen    add a screen: a live page (--url) or a picture of one (--shot)
+  login     open a browser window to sign in, for pages behind a login
   review    ask codex and gemini for a verdict and findings on every screen
   reviews   print all the reviews
   plan      read findings.json and write one prompt per mockup
@@ -20,11 +21,13 @@ import argparse
 import concurrent.futures as cf
 import html
 import json
+import os
 import random
 import re
 import shutil
 import string
 import sys
+import tempfile
 from pathlib import Path
 
 import studio
@@ -117,6 +120,10 @@ JSON: {{"screens": [...]}}, one entry for each screen, with:
   medium: slows down, low: a blemish)
 - ideas: for polish or rework only, one or more ways to improve the screen as a whole, each with a
   level ({levels}) and a pitch of two or three sentences. An empty list for leave
+{access}"""
+GEMINI_REVIEW_ACCESS = """
+You have no shell. Running a command ends your session with the review lost: open files with your
+file reading tools only. Give the JSON as your answer. Do not write a plan document.
 """
 
 BUILD_PROMPT = """Redesign one existing screen. Nobody can answer questions, so decide and finish.
@@ -202,25 +209,47 @@ def cmd_screen(a):
         die("sizes look like 390x844 or 1440x900 (got %r)" % a.viewport)
     w, h = map(int, a.viewport.split("x")) if a.viewport else (cfg["w"], cfg["h"])
     d = rd / "screens" / a.name
-    shutil.rmtree(d, ignore_errors=True)  # a second try replaces the first
-    d.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(dir=rd) as tmp:
+        new = Path(tmp) / "screen"
+        new.mkdir()
+        take_screen(a, rd, new, w, h)
+        shutil.rmtree(d, ignore_errors=True)  # only a good second try replaces the first
+        d.parent.mkdir(exist_ok=True)
+        new.rename(d)
+    if a.url:
+        print("compare %s with copy.png beside it: redesigns start from the copy" % (d / "live.png"))
+    if (rd / "reviews").exists():
+        shutil.rmtree(rd / "reviews")
+        print("the screens changed, so the earlier reviews are gone: run `review` again")
+    rest = [s for s in screens(rd) if s["name"] != a.name]
+    save(rd / "screens.json", rest + [{"name": a.name, "kind": a.kind, "purpose": a.purpose, "url": a.url, "w": w, "h": h,
+                                       "dark": a.dark}])
+
+
+def take_screen(a, rd, d, w, h):
+    """Put live.png, and for a live page its static copy, in the empty directory d."""
     if a.url:
         if not shutil.which("node"):
             die("copying a live page needs Node 22 or newer; without it, use --shot")
+        chrome = os.environ["CHROME_PATH"] = studio.find_chrome()  # for capture.mjs
         cmd = ["node", str(HERE / "capture.mjs"), a.url, str(d), "--viewport", "%dx%d" % (w, h), "--wait", str(a.wait)]
         code, out, err = studio.run(cmd + (["--dark"] if a.dark else []), rd, timeout=90)
-        print((out + err).strip())
+        print((out + err).strip().replace(str(d), str(rd / "screens" / a.name)))
         if code:
-            shutil.rmtree(d)
-            sys.exit(1)
-        studio.screenshot(studio.find_chrome(), d / "ui.html", d / "copy.png", w, h)
-        print("compare %s with copy.png beside it: redesigns start from the copy" % (d / "live.png"))
+            die("the page was not captured")
+        if not studio.screenshot(chrome, d / "ui.html", d / "copy.png", w, h, a.dark):
+            die("the copy could not be opened")
     else:
         if a.shot.suffix.lower() != ".png" or not a.shot.is_file():
             die("--shot takes a PNG file")
         shutil.copyfile(a.shot, d / "live.png")
-    rest = [s for s in screens(rd) if s["name"] != a.name]
-    save(rd / "screens.json", rest + [{"name": a.name, "kind": a.kind, "purpose": a.purpose, "url": a.url, "w": w, "h": h}])
+
+
+def cmd_login(a):
+    os.environ["CHROME_PATH"] = studio.find_chrome()
+    if not shutil.which("node"):
+        die("signing in needs Node 22 or newer; without it, use --shot")
+    os.execvp("node", ["node", str(HERE / "capture.mjs"), a.url, "--login"])
 
 
 # --- review ----------------------------------------------------------------
@@ -245,7 +274,8 @@ def review_dir(rd, p):
     (d / "prompt.md").write_text(REVIEW_PROMPT.format(
         brief=(rd / "brief.md").read_text().strip(), screens=about, source=source,
         reads=", ".join("`skill/%s`" % f for f in files), levels=", ".join(LEVELS),
-        verdicts="\n".join("- **%s**: %s" % v for v in VERDICTS.items())))
+        verdicts="\n".join("- **%s**: %s" % v for v in VERDICTS.items()),
+        access=GEMINI_REVIEW_ACCESS if p == "gemini" else ""))
     return d
 
 
@@ -262,14 +292,17 @@ def check_screens(got, names, who):
             raise ValueError(where + "verdict must be one of " + ", ".join(VERDICTS))
         if not str(s.get("why") or "").strip():
             raise ValueError(where + "`why` is missing")
-        for f in s.setdefault("findings", []):
+        for key, kind in (("findings", dict), ("ideas", dict), ("keep", str)):
+            s[key] = s.get(key) or []
+            if not isinstance(s[key], list) or any(not isinstance(x, kind) for x in s[key]):
+                raise ValueError("%s`%s` must be a list of %s" % (where, key, "texts" if kind is str else "objects"))
+        for f in s["findings"]:
             missing = [k for k in ("title", "where", "problem", "cost", "fix", "severity") if not str(f.get(k) or "").strip()]
             if missing:
                 raise ValueError("%sa finding has no %s" % (where, ", ".join(missing)))
-        for i in s.setdefault("ideas", []):
+        for i in s["ideas"]:
             if i.get("level") not in LEVELS or not str(i.get("pitch") or "").strip():
                 raise ValueError(where + "an idea needs a pitch and a level: " + ", ".join(LEVELS))
-        s.setdefault("keep", [])
     return got
 
 
@@ -348,12 +381,14 @@ def cells(verdict, providers, quick, turn):
     if verdict == "leave":
         return []
     levels, skills = list(LEVELS), list(SKILLS)
+    # A rework is what detail fixes cannot solve, so a quick one asks for polish last.
+    quick_levels = ["restructure", "stretch"][::-1 if turn % 2 else 1] + ["polish"]
     out = []
     for i, p in enumerate(providers):
         if verdict == "polish":
             mine = ["polish"]
         else:
-            mine = [levels[(i + turn) % len(levels)]] if quick else levels
+            mine = [quick_levels[i]] if quick else levels
         out += [(p, lv, skills[(i + n + turn) % len(skills)]) for n, lv in enumerate(mine)]
     return out
 
@@ -364,10 +399,12 @@ def write_build(rd, b, s, found):
     shutil.copyfile(src / "live.png", d / "now.png")
     start = "There is no copy of the page, so rebuild it from the picture as `ui.html`, then redesign that."
     if (src / "ui.html").exists():
-        shutil.copyfile(src / "ui.html", d / "ui.html")
+        for name in ("ui.html", "now.html"):
+            shutil.copyfile(src / "ui.html", d / name)
         shutil.copytree(src / "assets", d / "assets", dirs_exist_ok=True)
         start = ("`ui.html` is a static copy of the real page, with its real CSS. Edit it in place, or replace it "
-                 "if your structure is far from it.")
+                 "if your structure is far from it. `now.html` is the same copy, untouched: if `ui.html` already "
+                 "differs from it, an earlier attempt broke off, so start again from `now.html`.")
     full = ""
     if (src / "full.png").exists():
         shutil.copyfile(src / "full.png", d / "now-full.png")
@@ -387,14 +424,14 @@ def write_build(rd, b, s, found):
 
 def write_original(rd, b, s):
     src, d = rd / "screens" / s["name"], rd / "builds" / b["id"]
-    (d / "assets").mkdir(parents=True)
+    (d / "assets").mkdir(parents=True, exist_ok=True)
     if (src / "ui.html").exists():
         shutil.copyfile(src / "ui.html", d / "ui.html")
         shutil.copytree(src / "assets", d / "assets", dirs_exist_ok=True)
         return
     shutil.copyfile(src / "live.png", d / "assets/screen.png")
-    page = '<!doctype html><html><body style="margin:0"><img src="assets/screen.png" style="display:block;width:100%">'
-    (d / "ui.html").write_text(page + " " * studio.MIN_BYTES + "</body></html>")
+    (d / "ui.html").write_text('<!doctype html><html><body style="margin:0"><img src="assets/screen.png" '
+                               'style="display:block;width:100%"></body></html>')
 
 
 def read_findings(rd):
@@ -414,6 +451,7 @@ def cmd_plan(a):
             die("%s has %d findings; keep the %d that matter most" % (s["name"], len(s["findings"]), LIMIT))
         if s["verdict"] != "leave" and not s["findings"]:
             die("%s is marked %s without a single finding; that is a leave" % (s["name"], s["verdict"]))
+    shutil.rmtree(rd / "builds", ignore_errors=True)  # left by a plan that broke off
     for turn, s in enumerate(screens(rd)):
         f = found[s["name"]]
         grid = cells(f["verdict"], list(cfg["roster"]), cfg["quick"], turn)
@@ -428,12 +466,12 @@ def cmd_plan(a):
             pitch = pitches[level].pop(0) if pitches[level] else ""
             b = {"id": "%s-%s-%s" % (s["name"], p, level), "label": labels.pop(), "provider": p, "skill": skill,
                  "register": level, "level": level, "pitch": pitch, "screen": s["name"], "w": s["w"], "h": s["h"],
-                 "full": long, "idea": {"name": "%s, %s" % (s["name"], level)}, "round": 1}
+                 "full": long, "dark": s.get("dark", False), "idea": {"name": "%s, %s" % (s["name"], level)}, "round": 1}
             write_build(rd, b, s, f)
             builds.append(b)
         b = {"id": s["name"] + "-original", "label": labels.pop(), "provider": "original", "skill": "original",
              "register": "original", "original": True, "screen": s["name"], "w": s["w"], "h": s["h"],
-             "full": long, "idea": {"name": s["name"]}, "round": 1}
+             "full": long, "dark": s.get("dark", False), "idea": {"name": s["name"]}, "round": 1}
         write_original(rd, b, s)
         builds.append(b)
     save(rd / "plan.json", builds)
@@ -584,7 +622,11 @@ def main():
             c.add_argument("--viewport", metavar="WxH", help="if it differs from the run's")
             c.add_argument("--wait", type=int, default=2500, metavar="MS", help="time for data to load")
             c.add_argument("--dark", action="store_true")
+    c = sub.add_parser("login")
+    c.add_argument("url")
+    c.set_defaults(fn=cmd_login)
     a = ap.parse_args()
+    studio.stop_children_when_stopped()
     if "run" in a and load(a.run / "run.json").get("kind") != "audit":
         die("%s is not an audit run" % a.run)
     a.fn(a)
