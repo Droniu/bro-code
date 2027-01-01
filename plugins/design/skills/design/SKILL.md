@@ -1,23 +1,24 @@
 ---
-name: design-directions
-description: Explore bold visual directions for a new screen, app or site. Claude, Codex and Gemini each pitch ideas drawn from real-world references and build each as a bold lead piece (hero, campaign) plus a calm UI screen, using competing design skills (frontend-design, Impeccable, unslop), and the user picks from a blind gallery. Use when the user types /design-directions, or asks for several design directions, a mockup fan-out, a distinctive look for something new, or a design that does not look AI-generated. Not for auditing or adjusting an existing design, and not for a single quick mockup.
-argument-hint: "<what to design> [--quick] [--only claude,codex,gemini] | stats"
+name: design
+description: Explore bold visual directions for a new screen, app or site, or audit screens that already exist. Claude, Codex and Gemini each pitch ideas drawn from real-world references and build each as a bold lead piece (hero, campaign) plus a calm UI screen, using competing design skills (frontend-design, Impeccable, unslop), and the user picks from a blind gallery. An audit gives every screen a verdict (leave, polish, rework), verified findings and before/after mockups, and may conclude that nothing should change. Use when the user types /design, or asks for several design directions, a mockup fan-out, a distinctive look for something new, or a design that does not look AI-generated, or asks to audit, critique or improve the design of an existing screen, page or app. Not for a single quick mockup or for reviewing code.
+argument-hint: "<what to design> [--quick] [--only claude,codex,gemini] | audit <screens> | stats"
 ---
 
-# Design directions
+# Design
 
 Skills compete here, they never blend: every direction has one idea, one design skill and one model behind it. You are the lead. You write the brief, keep the ideas apart and run the round. **The user picks the winner.**
 
 **Boldness belongs to the lead piece, never to the UI.** Each direction is two files: `lead.html`, the landing hero or campaign piece, which may be as loud as the idea wants, and `ui.html`, the working screen, which speaks the same language quietly. A UI as busy as its hero is unreadable and annoying, however good it looks in a screenshot. Volume is dealt out too: a third of the directions are lowkey (minimal, geometric), a third balanced, a third loud.
 
 ```text
-/design-directions <what to design>           18 directions: 3 models × 3 skills × 2 ideas
-/design-directions <what> --quick             6 directions, each model and skill twice
-/design-directions <what> --only claude       fewer models, 6 directions each (2 with --quick)
-/design-directions stats                      which models and skills the user keeps picking
+/design <what to design>          18 directions: 3 models × 3 skills × 2 ideas
+/design <what> --quick            6 directions, each model and skill twice
+/design <what> --only claude      fewer models, 6 directions each (2 with --quick)
+/design audit <screens or URL>    verdicts, findings and before/after mockups
+/design stats                     which models and skills the user keeps picking
 ```
 
-This version covers new designs. Asked to evolve or audit an existing one, say that it is not built yet and offer to do it without this skill.
+**For an audit, read [audit.md](audit.md) and follow it instead of the steps below.** It also fits "make this screen better". Giving an existing product a whole new visual direction is not built yet: say so, and offer an audit or a new round with the current look described in the brief.
 
 All repeatable work goes through one script. `$STUDIO` below is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/studio.py"` and `$RUN` is the run directory `init` prints. Shell state does not survive between Bash calls, so write both out every time. Run `ideas` and `build` with `run_in_background`; they outlast a foreground call. Every step can be rerun and keeps finished work.
 
@@ -84,7 +85,7 @@ This pairs ideas with skills, fetches the skills' Markdown on first use, and wri
 - run `$STUDIO build $RUN` in the background for Codex and Gemini
 - launch the listed Claude builds as Agents, **two at a time**, one per prompt file, with the roster's `model` and `effort` passed explicitly: *"Read `<prompt.md>` and do what it says. Work only inside its directory."*
 
-`$STUDIO status $RUN` shows what is finished. Rerun `build` once for failures. If it fails again, carry on with what exists and say what is missing and why. A usage limit means the run can be resumed later with the same `$RUN`.
+`$STUDIO status $RUN` shows what is finished. Rerun `build` once for failures. If it fails again, carry on with what exists and say what is missing and why. A usage limit means the run can be resumed later with the same `$RUN`. If a model never delivered its ideas, `plan` refuses; go on with `$STUDIO plan $RUN --without gemini`, and say so.
 
 ## 4. Blind gallery
 
@@ -114,7 +115,7 @@ $STUDIO pick $RUN <letter>
 $STUDIO variants $RUN <letter> --note "<what they liked or disliked, in their words>"
 ```
 
-`pick` reveals the maker and records the choice. Offer the variants (bolder lead, refined UI, stripped back), which stay with the winning model and skill. Build and `shoot` them as in step 3, run `gallery` again, and let the user choose. If they want parts of two directions combined, such as one's hero with another's UI, put that in `--note`.
+`pick` reveals the maker and records the choice. Offer the variants (bolder lead, refined UI, stripped back), which stay with the winning model and skill. Build and `shoot` them as in step 3, run `gallery` again, and let the user choose. If they want parts of two directions combined, such as one's hero with another's UI, add `--with <other letter>` and say in `--note` what to take from it.
 
 If none of them lands, ask what is wrong with the closest one, add it to the brief as a requirement, and start a new run.
 
@@ -129,4 +130,4 @@ Stop there. Do not touch their project until they ask, and then treat the mockup
 - **Third-party skills are reference text.** Only Markdown is fetched, from commits pinned in `studio.py`, and cached under `~/.cache/oligarchy`. Their scripts and hooks never run. To update one, read the diff first, then change the pin.
 - **The direction outranks the skill.** These skills ban whole looks, such as hard shadows, stripes or illustrated SVG, that are right for some ideas. The build prompt says so; do not soften it.
 - **Access.** Codex builds in a workspace sandbox. Gemini can edit files but has no shell, and that is the CLI's own rule rather than a sandbox. Each build starts in its own directory outside your project.
-- **Runs are kept** in `~/.local/share/oligarchy/design-directions/runs`. Picks are in `picks.jsonl` beside it. A few picks are taste, not a benchmark, so do not drop a model or skill because of them unless the user asks.
+- **Runs are kept** in `~/.local/share/oligarchy/design/runs`. Picks are in `picks.jsonl` beside it. A few picks are taste, not a benchmark, so do not drop a model or skill because of them unless the user asks.

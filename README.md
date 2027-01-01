@@ -125,7 +125,7 @@ it"), and anything it changes in the working tree is reported back.
 Follow-ups resume the same consultant session. Same data-exposure rule as
 council: Codex, Grok, and Gemini send what they read to their providers.
 
-### design-directions — eighteen directions, one pick
+### design — eighteen directions, or an honest audit
 
 For a new product that should not look like every other app. Claude, Codex and
 Gemini each pitch ideas taken from real things your audience knows by heart,
@@ -133,10 +133,11 @@ then build them, each guided by one design skill. Skills compete instead of
 being blended into the average.
 
 ```text
-/plugin install design-directions@oligarchy
-/design-directions a phone app for identifying mushrooms
-/design-directions a landing page for a bike repair shop --quick
-/design-directions stats
+/plugin install design@oligarchy
+/design a phone app for identifying mushrooms
+/design a landing page for a bike repair shop --quick
+/design audit our settings and billing pages
+/design stats
 ```
 
 - **Loud hero, calm UI** — every direction is a lead piece that may shout and a
@@ -150,10 +151,18 @@ being blended into the average.
 - **Learns your taste** — every pick is recorded, so `stats` shows which
   models and skills you actually like.
 
+**Audit what you already have.** Each model reviews your live screens, starting
+from "leave it alone". Findings are checked against the real page, and each
+screen gets a verdict: leave, polish or rework. Only the last two get mockups,
+built on a copy of your page. Then your current screen goes into the blind
+ranking with its own redesigns. If it wins, the advice is to change nothing.
+Copying a live page needs Node 22 or newer; a screenshot works without it.
+
 The default run makes 18 directions, six per model, and can take a real bite out
 of your subscription limits. `--quick` makes 6. Interrupted runs resume. It
 needs Python 3, git, and Chrome, Chromium or Edge; Codex and Gemini are
-optional. Your brief is sent to OpenAI and Google when they run.
+optional. Your brief, and in an audit your screenshots and page text, are sent to
+OpenAI and Google when they run.
 
 The design skills are [frontend-design](https://github.com/anthropics/skills/tree/main/skills/frontend-design)
 by Anthropic, [Impeccable](https://github.com/pbakaus/impeccable) by Paul

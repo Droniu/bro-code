@@ -1,4 +1,4 @@
-"""Tests for plugins/design-directions/scripts/studio.py. No model calls, no network.
+"""Tests for plugins/design/scripts/studio.py. No model calls, no network.
 
 Run: python3 -m unittest discover tests
 """
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "plugins" / "design-directions" / "scripts" / "studio.py"
+SCRIPT = ROOT / "plugins" / "design" / "scripts" / "studio.py"
 spec = importlib.util.spec_from_file_location("studio", SCRIPT)
 studio = importlib.util.module_from_spec(spec)
 sys.dont_write_bytecode = True
@@ -66,7 +66,9 @@ class Registers(unittest.TestCase):
 class CheckBuild(unittest.TestCase):
     def test_needs_both_pieces_and_notes_missing_images(self):
         with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp)
+            d = Path(tmp) / "builds/x"
+            d.mkdir(parents=True)
+            studio.save(Path(tmp) / "run.json", {})
             (d / "lead.html").write_text(PAGE.replace("<body>", '<body><img src="assets/a%20b.jpg"><img src="assets/c.jpg">'))
             self.assertIn("ui.html", studio.check_build(d)[0])
             (d / "ui.html").write_text(PAGE)
@@ -118,8 +120,34 @@ class Run(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertLess(time.monotonic() - start, 10)
 
+    def test_stopping_the_script_stops_the_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import studio; studio.stop_children_when_stopped()\n"
+                    "import concurrent.futures as cf\n"
+                    "with cf.ThreadPoolExecutor() as p: p.submit(studio.run, ['sh', '-c', 'echo $$ > pid; sleep 60'], sys.argv[2])")
+            p = subprocess.Popen([sys.executable, "-B", "-c", code, str(SCRIPT.parent), tmp])
+            pid = Path(tmp) / "pid"
+            for _ in range(100):
+                if pid.exists() and pid.read_text().strip():
+                    break
+                time.sleep(0.05)
+            p.terminate()
+            self.assertEqual(p.wait(5), 143)
+            time.sleep(0.2)
+            state = subprocess.run(["ps", "-o", "stat=", "-p", pid.read_text().strip()], capture_output=True, text=True).stdout
+            self.assertIn(state.strip()[:1], ("", "Z"))
+
     def test_timeout_is_reported(self):
         self.assertEqual(studio.run(["sleep", "30"], ".", timeout=0.2)[0], 124)
+
+
+class Effort(unittest.TestCase):
+    def test_nearest_level_not_the_highest(self):
+        codex = ["low", "medium", "high", "xhigh", "ultra"]
+        for want, efforts, got in (("minimal", codex, "low"), ("max", codex, "xhigh"), ("none", ["high", "xhigh"], "high"),
+                                   ("medium", codex, "medium"), ("high", [], None)):
+            self.assertEqual(studio.pick_effort({"provider": "codex", "effort": want, "efforts": efforts}), got)
+        self.assertEqual(studio.pick_effort({"provider": "claude", "effort": "ultra", "efforts": None}), "max")
 
 
 class Prompts(unittest.TestCase):
@@ -139,7 +167,7 @@ class Cli(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.env = dict(os.environ, XDG_DATA_HOME=str(self.tmp / "data"), XDG_CACHE_HOME=str(self.tmp / "cache"))
         for name, s in studio.SKILLS.items():  # pre-filled cache, so nothing is fetched
-            for f in s["read"]:
+            for f in s["read"] + s["review"]:
                 p = self.tmp / "cache/oligarchy/design-skills" / ("%s-%s" % (name, s["sha"][:12])) / f
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("# " + name)
@@ -205,6 +233,30 @@ class Cli(unittest.TestCase):
         out = self.studio("init", "demo", "--viewport", "390x844", "--only", "claude,gemini")
         self.assertIn("not running: gemini", out)
         self.assertIn("claude opus", out)
+
+    def test_a_model_without_ideas_can_be_left_out(self):
+        run, before = str(self.run_dir), studio.load(self.run_dir / "run.json")
+        (self.run_dir / "ideas/gemini.json").unlink()
+        self.assertIn("--without gemini", self.studio("plan", run, code=1))
+        self.assertIn("4 directions", self.studio("plan", run, "--without", "gemini"))
+        for b in studio.load(self.run_dir / "plan.json"):
+            n = int(b["id"][-1]) - 1
+            self.assertEqual(b["register"], studio.registers(before, b["provider"])[n])
+        self.assertNotIn("gemini", studio.load(self.run_dir / "run.json")["roster"])
+
+    def test_ideas_of_the_wrong_shape_are_named(self):
+        (self.run_dir / "ideas/claude.json").write_text(json.dumps([idea("x")]))
+        self.assertIn("claude.json gave no ideas", self.studio("plan", str(self.run_dir), code=1))
+
+    def test_variants_can_borrow_from_another_direction(self):
+        run = str(self.run_dir)
+        self.studio("plan", run)
+        self.finish()
+        self.studio("variants", run, "B", "--with", "B", code=1)
+        self.studio("variants", run, "B", "--with", "D", "--note", "B's hero with D's UI")
+        d = next(b for b in studio.load(self.run_dir / "plan.json") if b["label"] == "B1")
+        self.assertTrue((self.run_dir / "builds" / d["id"] / "other-ui.html").exists())
+        self.assertIn("other-ui.html", (self.run_dir / "builds" / d["id"] / "prompt.md").read_text())
 
     def test_replanning_is_refused(self):
         self.studio("plan", str(self.run_dir))

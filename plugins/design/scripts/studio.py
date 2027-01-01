@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a design-directions round: ideas, mockup grid, screenshots, gallery, pick.
+"""Run a design round: ideas, mockup grid, screenshots, gallery, pick.
 
 The lead (Claude Code) writes the brief and runs the Claude builds with the
 Agent tool. This script does everything that has to be repeatable: it resolves
@@ -45,8 +45,10 @@ PER_PROVIDER = {"full": 6, "quick": 2}
 BUILDS_AT_ONCE = 2  # per provider: subscriptions meter bursts
 CALL_TIMEOUT = 25 * 60
 EFFORT = "high"
+LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
 MIN_BYTES = 1500
 PIECES = ("lead", "ui")  # every direction is a bold lead piece plus a calm working screen
+# An audit run (audit.py) has one piece per mockup and lists it in run.json.
 # How loud a direction is as a whole. Dealt out in code, because models asked to
 # "include a quiet one" all come back loud.
 REGISTERS = {
@@ -58,7 +60,7 @@ REGISTERS = {
     "loud": "the lead piece goes all the way: scale, colour, attitude. The UI still does not",
 }
 
-HOME_DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "oligarchy/design-directions"
+HOME_DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "oligarchy/design"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "oligarchy/design-skills"
 PICKS = HOME_DATA / "picks.jsonl"
 
@@ -71,6 +73,7 @@ SKILLS = {
         "sha": "719bc4d770751e89b8937629f83a2f87bcdef070",
         "path": "skills/frontend-design",
         "read": ["SKILL.md"],
+        "review": ["SKILL.md"],
         "skip": "the steps that confirm the subject or the plan with the client",
     },
     "impeccable": {
@@ -79,6 +82,8 @@ SKILLS = {
         "path": ".agents/skills/impeccable",
         "read": ["SKILL.md", "reference/craft-floor.md", "reference/mode-persuade.md",
                  "reference/mode-operate.md", "reference/bolder.md", "reference/typeset.md"],
+        "review": ["reference/critique-rubric.md", "reference/craft-floor.md", "reference/mode-operate.md",
+                   "reference/mode-persuade.md"],
         "note": "mode-persuade.md is for lead.html and mode-operate.md is for ui.html",
         "skip": "Setup, Commands, every `impeccable` script, concept-seed, the decision page, "
                 "PRODUCT.md, DESIGN.md and image generation",
@@ -88,6 +93,7 @@ SKILLS = {
         "sha": "86c7e48a902b3ebab404a79489efdf16ae068773",
         "path": "skills/unslop",
         "read": ["SKILL.md", "references/signs.md", "references/tokens.md", "references/visuals.md"],
+        "review": ["SKILL.md", "references/signs.md"],
         "skip": "the audit of an existing screen, the stop for approval, snapshots, image "
                 "generation and the story video. Apply its passes to the screen you are making",
     },
@@ -116,6 +122,9 @@ IDEA_SCHEMA = {
         "properties": {k: {"type": "string", "description": v} for k, v in IDEA_FIELDS.items()},
     }}},
 }
+
+SMOKE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["ok"],
+                "properties": {"ok": {"type": "string"}}}
 
 IDEAS_PROMPT = """You are pitching visual directions for a product. Text only: no code, no files.
 
@@ -253,6 +262,26 @@ def png_done(path):
         return False
 
 
+RUNNING = set()  # process groups to stop if this script is stopped
+
+
+def kill_group(pid):
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):  # nothing left, or only zombies (macOS)
+        pass
+
+
+def stop_children_when_stopped():
+    """A model CLI left behind would keep spending quota and editing files."""
+    def stop(signum, _):
+        for pid in list(RUNNING):
+            kill_group(pid)
+        os._exit(128 + signum)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+
 def run(cmd, cwd, stdin=None, timeout=CALL_TIMEOUT, until=None):
     """Run a CLI in its own process group and stop whatever it leaves behind.
 
@@ -265,20 +294,21 @@ def run(cmd, cwd, stdin=None, timeout=CALL_TIMEOUT, until=None):
         fin.write((stdin or "").encode())
         fin.seek(0)
         p = subprocess.Popen(cmd, cwd=cwd, stdin=fin, stdout=out, stderr=err, start_new_session=True)
+        RUNNING.add(p.pid)
         deadline, code = time.monotonic() + timeout, None
-        while code is None:
-            try:
-                code = p.wait(0.2 if until else timeout)
-            except subprocess.TimeoutExpired:
-                if until and until():
-                    code = 0
-                elif time.monotonic() >= deadline:
-                    code = 124
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):  # nothing left, or only zombies (macOS)
-            pass
-        p.wait()
+            while code is None:
+                try:
+                    code = p.wait(0.2 if until else timeout)
+                except subprocess.TimeoutExpired:
+                    if until and until():
+                        code = 0
+                    elif time.monotonic() >= deadline:
+                        code = 124
+        finally:
+            kill_group(p.pid)
+            p.wait()
+            RUNNING.discard(p.pid)
         out.seek(0)
         err.seek(0)
         text = err.read().decode(errors="replace")
@@ -343,20 +373,34 @@ def resolve_models(wanted):
         die("model resolver failed: %s" % err.strip())
 
 
+def add_run_args(c):
+    c.add_argument("slug")
+    c.add_argument("--viewport", required=True, metavar="WxH")
+    c.add_argument("--only", help="comma-separated: claude,codex,gemini")
+
+
 def pick_effort(entry):
-    efforts = entry.get("efforts")
-    want = entry.get("effort") or EFFORT
+    """The wanted effort, or the nearest one the model has (the lower of two)."""
+    efforts, want = entry.get("efforts"), entry.get("effort") or EFFORT
+    if entry.get("provider") == "claude":
+        efforts = ["low", "medium", "high", "xhigh", "max"]  # what the Agent tool takes
     if efforts is None:
         return None if entry.get("provider") == "gemini" else want
-    return want if want in efforts else (efforts[-1] if efforts else None)
+    if want in efforts or not efforts:
+        return want if efforts else None
+    known = [e for e in efforts if e in LEVELS]
+    if want not in LEVELS or not known:
+        return efforts[0]
+    return min(known, key=lambda e: (abs(LEVELS.index(e) - LEVELS.index(want)), LEVELS.index(e)))
 
 
-def cmd_init(a):
+def start_run(a, **extra):
+    """Check the roster and create a run directory; `extra` goes into run.json."""
     wanted = [p.strip() for p in a.only.split(",")] if a.only else PROVIDERS
     bad = [p for p in wanted if p not in PROVIDERS]
     if bad:
         die("unknown model provider %s (choose from %s)" % (", ".join(bad), ", ".join(PROVIDERS)))
-    for size in (a.viewport, a.lead):
+    for size in [a.viewport] + ([a.lead] if "lead" in a else []):
         if not re.fullmatch(r"\d{3,4}x\d{3,4}", size):
             die("sizes look like 390x844 or 1440x900 (got %r)" % size)
     models, roster, dropped = resolve_models(wanted), {}, {}
@@ -374,8 +418,11 @@ def cmd_init(a):
         if p in bins:
             with tempfile.TemporaryDirectory() as tmp:
                 low = (entry.get("efforts") or [None])[0]
-                answer, err = ask(p, seat["model"], low, "Reply with exactly: OK", tmp, timeout=90)
-            if err or "OK" not in answer:
+                # With a schema, like the real calls: in plan mode a plain question can
+                # make gemini write a plan document instead of answering.
+                answer, err = ask(p, seat["model"], low, 'Answer with this JSON: {"ok": "yes"}', tmp, timeout=90,
+                                  schema=SMOKE_SCHEMA)
+            if err or '"ok"' not in answer:
                 return p, None, err or "smoke test answered %r" % answer[:80]
         return p, seat, None
 
@@ -390,23 +437,28 @@ def cmd_init(a):
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     slug = re.sub(r"[^a-z0-9]+", "-", a.slug.lower()).strip("-") or "run"
     rd = HOME_DATA / "runs" / ("%s-%s" % (slug, stamp))
-    (rd / "ideas").mkdir(parents=True)
+    rd.mkdir(parents=True)
     w, h = map(int, a.viewport.split("x"))
-    lw, lh = map(int, a.lead.split("x"))
-    per = PER_PROVIDER["quick" if a.quick else "full"]
-    save(rd / "run.json", {"slug": slug, "w": w, "h": h, "lead_w": lw, "lead_h": lh, "per_provider": per,
-                           "roster": roster, "dropped": dropped})
+    save(rd / "run.json", dict({"slug": slug, "w": w, "h": h, "roster": roster, "dropped": dropped}, **extra))
     print("run: %s" % rd)
     for p, s in roster.items():
-        print("  %s %s @%s: %d directions" % (p, s["model"] or "CLI default", s["effort"] or "n/a", per))
+        print("  %s %s @%s" % (p, s["model"] or "CLI default", s["effort"] or "n/a"))
     for p, why in dropped.items():
         print("  not running: %s (%s)" % (p, why))
-    print("next: write %s/brief.md, then `ideas`" % rd)
+    return rd
+
+
+def cmd_init(a):
+    lw, lh = a.lead.split("x") if re.fullmatch(r"\d+x\d+", a.lead) else (0, 0)
+    per = PER_PROVIDER["quick" if a.quick else "full"]
+    rd = start_run(a, per_provider=per, lead_w=int(lw), lead_h=int(lh))
+    (rd / "ideas").mkdir()
+    print("%d directions per model\nnext: write %s/brief.md, then `ideas`" % (per, rd))
 
 
 # --- ideas ----------------------------------------------------------------
 
-def parse_ideas(text, n, who):
+def parse_ideas(text, n, who, all_of_them=False):
     """Accept the schema'd object, tolerating prose or a code fence around it."""
     dec = json.JSONDecoder()
     for m in re.finditer(r"\{", text):
@@ -420,7 +472,9 @@ def parse_ideas(text, n, who):
                   and all(isinstance(i.get(k), str) and i[k].strip() for k in IDEA_FIELDS)]
             if len(ok) < n:
                 raise ValueError("%s gave %d complete ideas, needed %d" % (who, len(ok), n))
-            return [{k: i[k].strip() for k in IDEA_FIELDS} for i in ok[:n]]
+            if all_of_them and len(ok) < len(ideas):
+                raise ValueError("%s has an idea with missing fields" % who)
+            return [{k: i[k].strip() for k in IDEA_FIELDS} for i in (ok if all_of_them else ok[:n])]
     raise ValueError("%s gave no ideas JSON" % who)
 
 
@@ -462,7 +516,10 @@ def all_ideas(rd):
     for p in PROVIDERS:
         f = rd / "ideas" / (p + ".json")
         if f.exists():
-            out[p] = load(f)["ideas"]
+            try:
+                out[p] = parse_ideas(f.read_text(), 1, f.name, all_of_them=True)
+            except ValueError as e:
+                die(str(e))
     return out
 
 
@@ -524,7 +581,8 @@ def fetch_skill(name):
     """Fetch the pinned Markdown once; return the directory holding it."""
     s = SKILLS[name]
     dest = CACHE / ("%s-%s" % (name, s["sha"][:12]))
-    if not all((dest / f).exists() for f in s["read"]):
+    files = sorted(set(s["read"] + s["review"]))
+    if not all((dest / f).exists() for f in files):
         with tempfile.TemporaryDirectory() as tmp:
             git = ["git", "-C", tmp]
             steps = [git + ["init", "-q"],
@@ -534,13 +592,13 @@ def fetch_skill(name):
                 subprocess.run(c, check=True, capture_output=True)
             (Path(tmp) / ".git/info").mkdir(exist_ok=True)
             (Path(tmp) / ".git/info/sparse-checkout").write_text(
-                "".join("/%s/%s\n" % (s["path"], f) for f in s["read"]))
+                "".join("/%s/%s\n" % (s["path"], f) for f in files))
             for c in (["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", s["sha"]],
                       ["checkout", "-q", "FETCH_HEAD"]):
                 r = subprocess.run(git + c, capture_output=True, text=True)
                 if r.returncode:
                     die("could not fetch %s: %s" % (name, r.stderr.strip()[-300:]))
-            for f in s["read"]:
+            for f in files:
                 (dest / f).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(Path(tmp) / s["path"] / f, dest / f)
     return dest
@@ -555,13 +613,16 @@ def assign(roster, per, skills):
             for off, p in enumerate(roster) for n in range(per)]
 
 
+def copy_skill(name, files, dest):
+    src = fetch_skill(name)
+    for f in files:
+        (dest / "skill" / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src / f, dest / "skill" / f)
+
+
 def write_build(rd, cfg, b, idea, extra=""):
-    d = rd / "builds" / b["id"]
-    (d / "skill").mkdir(parents=True, exist_ok=True)
-    src, s = fetch_skill(b["skill"]), SKILLS[b["skill"]]
-    for f in s["read"]:
-        (d / "skill" / f).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src / f, d / "skill" / f)
+    d, s = rd / "builds" / b["id"], SKILLS[b["skill"]]
+    copy_skill(b["skill"], s["read"], d)
     if (rd / "assets").is_dir():
         shutil.copytree(rd / "assets", d / "assets", dirs_exist_ok=True)
     (d / "prompt.md").write_text(BUILD_PROMPT.format(
@@ -577,20 +638,29 @@ def cmd_plan(a):
     if (rd / "plan.json").exists():
         die("already planned; start a new run to change the ideas")
     ideas, per = all_ideas(rd), cfg["per_provider"]
+    # The ideas were asked for at these volumes, so they stay when a model is left out.
+    volume = {p: registers(cfg, p) for p in cfg["roster"]}
+    left_out = list(dict.fromkeys(p for p in (a.without or "").split(",") if p))
+    if any(p not in cfg["roster"] for p in left_out) or len(left_out) == len(cfg["roster"]):
+        die("--without takes models of this run (%s), and at least one has to stay" % ", ".join(cfg["roster"]))
+    for p in left_out:
+        cfg["dropped"][p] = "left out at the plan step"
+        del cfg["roster"][p]
     for p in cfg["roster"]:
         try:
             ideas[p] = parse_ideas(json.dumps({"ideas": ideas.get(p, [])}), per, p)
         except ValueError as e:
-            die(str(e))
+            die("%s\nrerun `ideas`, or go on with `plan --without %s`" % (e, p))
     cells = assign(list(cfg["roster"]), per, list(SKILLS))
     labels = list(string.ascii_uppercase[:len(cells)])
     random.SystemRandom().shuffle(labels)
     builds = []
     for (p, n, skill), label in zip(cells, labels):
         b = {"id": "%s-%d" % (p, n + 1), "label": label, "provider": p, "skill": skill,
-             "register": registers(cfg, p)[n], "idea": ideas[p][n], "round": 1}
+             "register": volume[p][n], "idea": ideas[p][n], "round": 1}
         write_build(rd, cfg, b, b["idea"])
         builds.append(b)
+    save(rd / "run.json", cfg)
     save(rd / "plan.json", builds)
     print("%d directions planned, each a lead piece and a UI screen" % len(builds))
     print_claude_work(rd, builds)
@@ -598,12 +668,12 @@ def cmd_plan(a):
 
 # --- build ----------------------------------------------------------------
 
-def check_html(path):
+def check_html(path, smallest=MIN_BYTES):
     """Return (problem, warnings) for a finished mockup."""
     if not path.exists():
         return "not built", []
     t = path.read_text(errors="replace")
-    if len(t) < MIN_BYTES or "</html>" not in t.lower():
+    if len(t) < smallest or "</html>" not in t.lower():
         return "incomplete file (%d bytes)" % len(t), []
     urls = re.findall(r"""(?:src|href)\s*=\s*["']?(https?:[^"'\s>]+)|url\(\s*["']?(https?:[^"')]+)""", t)
     hosts = {re.sub(r"https?://([^/]+).*", r"\1", a or b) for a, b in urls}
@@ -613,12 +683,22 @@ def check_html(path):
     return None, (["refers to " + ", ".join(outside)] if outside else [])
 
 
+def pieces_of(rd):
+    return load(rd / "run.json").get("pieces") or PIECES
+
+
 def check_build(d):
-    """check_html for both pieces, plus images that do not exist."""
+    """check_html for every piece of a mockup in <run>/builds/<id>, plus images that do not exist."""
     warnings = []
-    for piece in PIECES:
+    # A redesign starts as a copy of the live page, so the file alone proves
+    # nothing: the builder writes changes.md when it is done.
+    redesign = (d / "now.png").exists()
+    original = not redesign and "ui" in pieces_of(d.parent.parent) and len(pieces_of(d.parent.parent)) == 1
+    if redesign and not (d / "changes.md").exists():
+        return "not finished (no changes.md)", []
+    for piece in pieces_of(d.parent.parent):
         f = d / (piece + ".html")
-        problem, warn = check_html(f)
+        problem, warn = check_html(f, 0 if original else MIN_BYTES)
         if problem:
             return "%s.html: %s" % (piece, problem), []
         warnings += ["%s.html %s" % (piece, w) for w in warn]
@@ -639,7 +719,7 @@ def print_claude_work(rd, builds):
 def cmd_build(a):
     rd, cfg = a.run, load(a.run / "run.json")
     builds = load(rd / "plan.json")
-    todo = [b for b in builds if b["provider"] != "claude"
+    todo = [b for b in builds if b["provider"] not in ("claude", "original")
             and check_build(rd / "builds" / b["id"])[0]]
     lock, misses = threading.Lock(), {}
 
@@ -650,6 +730,11 @@ def cmd_build(a):
                 print("%s skipped: two failures in a row, likely the %s quota" % (b["id"], p), flush=True)
                 return False
         seat = cfg["roster"][p]
+        if (d / "now.png").exists():  # a redesign starts from the real page, not from a failed attempt
+            (d / "changes.md").unlink(missing_ok=True)
+            (d / "ui.html").unlink(missing_ok=True)
+            if (d / "now.html").exists():
+                shutil.copyfile(d / "now.html", d / "ui.html")
         answer, err = ask(p, seat["model"], seat["effort"], (d / "prompt.md").read_text(), d, write=True)
         problem = check_build(d)[0]
         with lock:
@@ -689,9 +774,28 @@ def find_chrome():
     die("no Chrome, Chromium or Edge found; set CHROME_PATH")
 
 
+def screenshot(chrome, page, shot, w, h, dark=False):
+    """Save what a w x h window shows of an HTML file. True if it worked.
+
+    The theme is always set: otherwise it follows the computer's own."""
+    shot.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        # Chrome clamps narrow windows, so a phone viewport goes in a frame.
+        frame = Path(tmp) / "frame.html"
+        frame.write_text('<!doctype html><body style="margin:0"><iframe src="%s" style="border:0;'
+                         'display:block;width:%dpx;height:%dpx"></iframe>' % (page.resolve().as_uri(), w, h))
+        run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+             "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (w, h),
+             "--force-device-scale-factor=%d" % (2 if w < 800 else 1),
+             "--force-prefers-reduced-motion", "--blink-settings=preferredColorScheme=%d" % (0 if dark else 1), "--virtual-time-budget=6000", "--screenshot=%s" % shot.resolve(), frame.as_uri()],
+            tmp, timeout=60, until=lambda: png_done(shot))
+    return png_done(shot)
+
+
 def cmd_shoot(a):
     rd, cfg, chrome = a.run, load(a.run / "run.json"), find_chrome()
     builds = load(rd / "plan.json")
+    os.environ["CHROME_PATH"] = chrome  # for capture.mjs
     (rd / "shots").mkdir(exist_ok=True)
 
     def go(job):
@@ -701,30 +805,28 @@ def cmd_shoot(a):
             return name, "not built"
         # A copy under the blind label, so no path gives the maker away.
         page = rd / "mockups" / b["label"] / (piece + ".html")
-        shot = rd / "shots" / (name + ".png")
-        shot.unlink(missing_ok=True)
-        w, h = (cfg["w"], cfg["h"]) if piece == "ui" else (cfg["lead_w"], cfg["lead_h"])
-        with tempfile.TemporaryDirectory() as tmp:
-            # Chrome clamps narrow windows, so a phone viewport goes in a frame.
-            frame = Path(tmp) / "frame.html"
-            frame.write_text('<!doctype html><body style="margin:0"><iframe src="%s" style="border:0;'
-                             'display:block;width:%dpx;height:%dpx"></iframe>' % (page.as_uri(), w, h))
-            run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-                 "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (w, h),
-                 "--force-device-scale-factor=%d" % (2 if w < 800 else 1),
-                 "--virtual-time-budget=6000", "--screenshot=%s" % shot, frame.as_uri()], tmp, timeout=60, until=lambda: png_done(shot))
-        return name, None if png_done(shot) else "screenshot failed"
+        w, h = (b.get("w", cfg["w"]), b.get("h", cfg["h"])) if piece == "ui" else (cfg["lead_w"], cfg["lead_h"])
+        if not screenshot(chrome, page, rd / "shots" / (name + ".png"), w, h, b.get("dark", False)):
+            return name, "screenshot failed"
+        if b.get("full"):  # an audited page that is longer than the window
+            full = rd / "shots" / (b["label"] + "-full.png")
+            full.unlink(missing_ok=True)
+            run(["node", str(HERE / "capture.mjs"), page.as_uri(), str(full), "--full", "--wait", "500",
+                 "--viewport", "%dx%d" % (w, h)] + (["--dark"] if b.get("dark") else []), rd, timeout=70)
+            if not png_done(full):
+                return name, "no picture of the whole page"
+        return name, None
 
     for b in builds:  # both pieces first: a lead piece may embed its UI
         src, page = rd / "builds" / b["id"], rd / "mockups" / b["label"]
         if not check_build(src)[0]:
             page.mkdir(parents=True, exist_ok=True)
-            for piece in PIECES:
+            for piece in pieces_of(rd):
                 shutil.copyfile(src / (piece + ".html"), page / (piece + ".html"))
             if (src / "assets").is_dir():
                 shutil.copytree(src / "assets", page / "assets", dirs_exist_ok=True)
     with cf.ThreadPoolExecutor(3) as pool:
-        results = sorted(pool.map(go, [(b, piece) for b in builds for piece in PIECES]))
+        results = sorted(pool.map(go, [(b, piece) for b in builds for piece in pieces_of(rd)]))
     for label, err in results:
         print("%s %s" % (label, err or "ok"))
     sys.exit(1 if any(e for _, e in results) else 0)
@@ -743,7 +845,7 @@ button{margin:40px 0 24px;padding:12px 18px;font:inherit;border:1px solid #19191
 
 
 def shot_exists(rd, label):
-    return all((rd / "shots" / ("%s-%s.png" % (label, piece))).exists() for piece in PIECES)
+    return all((rd / "shots" / ("%s-%s.png" % (label, piece))).exists() for piece in pieces_of(rd))
 
 
 def figure(b, cfg):
@@ -798,27 +900,36 @@ def cmd_pick(a):
     if check_build(a.run / "builds" / b["id"])[0]:
         die("mockup %s was never built" % b["label"])
     if b["round"] == 1:  # variants share one maker, so they say nothing about pairings
-        seen = [x for x in builds if x["round"] == 1 and shot_exists(a.run, x["label"])]
+        seen = [x for x in builds if x["round"] == 1 and x.get("screen") == b.get("screen") and shot_exists(a.run, x["label"])]
         PICKS.parent.mkdir(parents=True, exist_ok=True)
         old = [json.loads(x) for x in PICKS.read_text().splitlines()] if PICKS.exists() else []
-        old = [x for x in old if x["run"] != a.run.name]  # changing your mind replaces the pick
-        old.append({"run": a.run.name, "date": datetime.date.today().isoformat(),
+        name = a.run.name + ("/" + b["screen"] if "screen" in b else "")
+        old = [x for x in old if x["run"] != name]  # changing your mind replaces the pick
+        old.append({"run": name, "date": datetime.date.today().isoformat(),
                     "picked": [b["provider"], b["skill"], b["register"]],
                     "offered": [[x["provider"], x["skill"], x["register"]] for x in seen]})
         PICKS.write_text("".join(json.dumps(x) + "\n" for x in old))
+    if b.get("original"):
+        print("%s is the screen as it is now: keep it" % b["label"])
+        return
     print("%s is %s (%s) with %s" % (b["label"], b["idea"]["name"],
                                      cfg["roster"][b["provider"]]["model"] or b["provider"], b["skill"]))
-    print("files: %s/builds/%s/{lead,ui}.html" % (a.run, b["id"]))
+    print("files: %s" % " ".join(str(a.run / "builds" / b["id"] / (x + ".html")) for x in pieces_of(a.run)))
 
 
 def cmd_variants(a):
     rd, cfg, builds = a.run, load(a.run / "run.json"), load(a.run / "plan.json")
+    if cfg.get("kind") == "audit":
+        die("variants are for new directions; for an audit, edit the picked mockup")
     parent = by_label(builds, a.label)
     if any(b.get("parent") == parent["label"] for b in builds):
         die("%s already has variants" % parent["label"])
     source = rd / "builds" / parent["id"]
     if check_build(source)[0]:
         die("mockup %s was never built" % parent["label"])
+    other = by_label(builds, a.other) if a.other else None
+    if other and (other is parent or check_build(rd / "builds" / other["id"])[0]):
+        die("--with takes another finished direction")
     rnd = max(b["round"] for b in builds) + 1
     for n, (axis, how) in enumerate(VARIANT_AXES, 1):
         b = {"id": "%s-v%d" % (parent["id"], n), "label": "%s%d" % (parent["label"], n), "note": axis,
@@ -829,8 +940,14 @@ def cmd_variants(a):
                  "identity (palette, type, signature element, imagery) and changes one thing.\n%s\n" % how)
         if a.note:
             extra += "The client's reaction to it: %s\n" % a.note
+        if other:
+            extra += ("They also want something from another direction, \"%s\" (%s): read `other-lead.html` and "
+                      "`other-ui.html`. Take what their reaction asks for and make it belong to the chosen one.\n"
+                      % (other["idea"]["name"], other["idea"]["reference"]))
         write_build(rd, cfg, b, parent["idea"], extra)
         for piece in PIECES:
+            if other:
+                shutil.copyfile(rd / "builds" / other["id"] / (piece + ".html"), rd / "builds" / b["id"] / ("other-%s.html" % piece))
             shutil.copyfile(source / (piece + ".html"), rd / "builds" / b["id"] / ("picked-%s.html" % piece))
         builds.append(b)
     save(rd / "plan.json", builds)
@@ -867,11 +984,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("init")
-    c.add_argument("slug")
-    c.add_argument("--viewport", required=True, metavar="WxH")
+    add_run_args(c)
     c.add_argument("--lead", default="1440x900", metavar="WxH", help="size of the lead piece")
     c.add_argument("--quick", action="store_true", help="2 directions per model instead of 6")
-    c.add_argument("--only", help="comma-separated: claude,codex,gemini")
     c.set_defaults(fn=cmd_init)
     for name, fn in (("ideas", cmd_ideas), ("plan", cmd_plan), ("build", cmd_build), ("status", cmd_status),
                      ("shoot", cmd_shoot), ("gallery", cmd_gallery), ("pick", cmd_pick), ("variants", cmd_variants)):
@@ -880,12 +995,16 @@ def main():
         c.set_defaults(fn=fn)
         if name == "ideas":
             c.add_argument("--redo", nargs="+", metavar="PROVIDER:N,N")
+        if name == "plan":
+            c.add_argument("--without", metavar="PROVIDERS", help="go on without these models, comma-separated")
         if name in ("pick", "variants"):
             c.add_argument("label")
         if name == "variants":
             c.add_argument("--note", help="what the user liked or disliked")
+            c.add_argument("--with", dest="other", metavar="LABEL", help="another direction to borrow from")
     sub.add_parser("stats").set_defaults(fn=cmd_stats)
     a = ap.parse_args()
+    stop_children_when_stopped()
     a.fn(a)
 
 

@@ -4,13 +4,39 @@ All notable changes to the oligarchy plugins (formerly bro-code) are
 documented here, one section per plugin, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
-## design-directions
+## design
+
+### 0.2.0 — 2027-01-01
+
+#### Added
+
+- `/design audit` for screens that already exist. Claude, Codex and
+  Gemini each give every screen a verdict (leave, polish or rework) with
+  findings that must name what the problem costs a real user.
+- "Change nothing" is a full answer: it is the default verdict, needs no
+  mockups, and a change without a single finding behind it is refused.
+- Mockups with improvements at three levels (polish, restructure, stretch),
+  built on a static copy of the live page and shown side by side with it.
+- The current screen is ranked blind among its own redesigns.
+- Pages behind a login, through a browser profile used only for this.
+
+#### Fixed
+
+- Gemini was dropped from a run when it answered the start-up test with a plan
+  document instead of a plain reply.
+- One model that never delivered its ideas blocked the whole run. `plan
+  --without <model>` goes on with the others.
+- Variants can borrow from another direction with `--with <letter>`. Before, the
+  builder was told about the other direction but could not see it.
+- Stopping a run also stops the model CLIs it started.
+- A saved effort that a model lacks becomes the nearest level, not the highest.
+- Screenshots no longer follow the computer's light or dark setting.
 
 ### 0.1.0 — 2027-01-01
 
 #### Added
 
-- `/design-directions` for new products. Claude, Codex and Gemini each pitch
+- `/design` for new products. Claude, Codex and Gemini each pitch
   six ideas drawn from real things the audience knows: 3 models × 3 design
   skills × 2 ideas. `--quick` makes 6 in total.
 - Every direction is two pieces. The lead piece (landing hero or campaign)
@@ -21,7 +47,7 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 - Real photos and screenshots can be supplied to every builder, with credits.
 - A blind gallery. A judge that sees only screenshots picks the top six, the
   rest stay one click away, and who made what is hidden until you pick. The
-  pick is recorded, and `/design-directions stats` shows your taste so far.
+  pick is recorded, and `/design stats` shows your taste so far.
 - Three variants of the winner: bolder lead, refined UI, stripped back.
 - frontend-design, Impeccable and unslop are fetched as Markdown from pinned
   commits. None of their scripts or hooks run.
