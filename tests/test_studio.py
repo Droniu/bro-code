@@ -175,6 +175,16 @@ class Cli(unittest.TestCase):
         self.studio("gallery", run)
         self.assertEqual((self.run_dir / "gallery.html").read_text().count("<figure>"), 4)
 
+    def test_init_drops_gemini_when_its_model_list_is_unreadable(self):
+        bins = self.tmp / "bin"
+        bins.mkdir()
+        (bins / "agy").write_text("#!/bin/sh\nexit 1\n")
+        (bins / "agy").chmod(0o755)
+        self.env["PATH"] = "%s%s%s" % (bins, os.pathsep, self.env["PATH"])
+        out = self.studio("init", "demo", "--viewport", "390x844", "--only", "claude,gemini")
+        self.assertIn("not running: gemini", out)
+        self.assertIn("claude opus", out)
+
     def test_replanning_is_refused(self):
         self.studio("plan", str(self.run_dir))
         self.assertIn("already planned", self.studio("plan", str(self.run_dir), code=1))

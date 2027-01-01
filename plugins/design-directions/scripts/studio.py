@@ -340,6 +340,8 @@ def cmd_init(a):
             return p, None, "%s is not installed" % bins[p]
         if entry.get("error") and not (p == "codex" and "no codex catalog" in entry["error"]):
             return p, None, entry["error"]
+        if p == "gemini" and not entry.get("model"):
+            return p, None, "its model list could not be read (signed out or offline?)"
         seat = {"model": entry.get("model"), "effort": pick_effort(entry)}
         if p in bins:
             with tempfile.TemporaryDirectory() as tmp:
