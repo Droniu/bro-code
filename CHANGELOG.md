@@ -4,6 +4,28 @@ All notable changes to the oligarchy plugins (formerly bro-code) are
 documented here, one section per plugin, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
+## design-directions
+
+### 0.1.0 — 2027-01-01
+
+#### Added
+
+- `/design-directions` for new products. Claude, Codex and Gemini each pitch
+  six ideas drawn from real things the audience knows: 3 models × 3 design
+  skills × 2 ideas. `--quick` makes 6 in total.
+- Every direction is two pieces. The lead piece (landing hero or campaign)
+  carries the boldness, and the UI screen speaks the same language quietly.
+  In a first version with one screen per idea, the UIs turned into posters.
+- A third of the directions are lowkey, a third balanced and a third loud,
+  dealt out evenly across models and skills.
+- Real photos and screenshots can be supplied to every builder, with credits.
+- A blind gallery. A judge that sees only screenshots picks the top six, the
+  rest stay one click away, and who made what is hidden until you pick. The
+  pick is recorded, and `/design-directions stats` shows your taste so far.
+- Three variants of the winner: bolder lead, refined UI, stripped back.
+- frontend-design, Impeccable and unslop are fetched as Markdown from pinned
+  commits. None of their scripts or hooks run.
+
 ## council
 
 ### 0.6.0 — 2027-01-01
