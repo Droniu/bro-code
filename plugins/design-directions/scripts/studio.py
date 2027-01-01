@@ -36,6 +36,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from urllib.parse import unquote
 
 HERE = Path(__file__).resolve().parent
 PROVIDERS = ["claude", "codex", "gemini"]
@@ -44,6 +45,17 @@ BUILDS_AT_ONCE = 2  # per provider: subscriptions meter bursts
 CALL_TIMEOUT = 25 * 60
 EFFORT = "high"
 MIN_BYTES = 1500
+PIECES = ("lead", "ui")  # every direction is a bold lead piece plus a calm working screen
+# How loud a direction is as a whole. Dealt out in code, because models asked to
+# "include a quiet one" all come back loud.
+REGISTERS = {
+    "lowkey": "minimal and geometric. Few elements, lots of empty space, one or two colours, plain "
+              "shapes. Its character comes from proportion, type and one precise detail. No "
+              "illustration, no texture, no pastiche of the reference: take its logic, not its look",
+    "balanced": "confident but composed. One strong image or graphic idea in the lead piece and "
+                "generous calm around it",
+    "loud": "the lead piece goes all the way: scale, colour, attitude. The UI still does not",
+}
 
 HOME_DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bro-code/design-directions"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bro-code/design-skills"
@@ -66,6 +78,7 @@ SKILLS = {
         "path": ".agents/skills/impeccable",
         "read": ["SKILL.md", "reference/craft-floor.md", "reference/mode-persuade.md",
                  "reference/mode-operate.md", "reference/bolder.md", "reference/typeset.md"],
+        "note": "mode-persuade.md is for lead.html and mode-operate.md is for ui.html",
         "skip": "Setup, Commands, every `impeccable` script, concept-seed, the decision page, "
                 "PRODUCT.md, DESIGN.md and image generation",
     },
@@ -83,11 +96,13 @@ IDEA_FIELDS = {
     "name": "two or three words",
     "reference": "the specific real-world thing it is drawn from",
     "why": "one sentence: why this audience knows it and why it fits the product",
-    "palette": "4 to 6 colours as 'name #hex, role'",
-    "type": "typefaces and how they are used",
-    "layout": "how this exact screen is composed",
-    "signature": "the one element people will remember",
-    "art": "what is drawn in SVG or CSS, concretely",
+    "palette": "4 to 6 colours as 'name #hex, role', including the neutrals the UI lives on",
+    "type": "typefaces and how they are used, in the lead piece and in the UI",
+    "lead": "the lead piece: its one big idea and how it is composed",
+    "ui": "the UI screen: what it inherits from the lead piece and what it leaves out",
+    "signature": "the one element people will remember, and the small form it takes in the UI",
+    "imagery": "what carries the visuals: supplied photo, product screenshot, drawing, type alone or "
+               "plain geometry, and why that one",
 }
 IDEA_SCHEMA = {
     "type": "object",
@@ -101,31 +116,42 @@ IDEA_SCHEMA = {
     }}},
 }
 
-IDEAS_PROMPT = """You are pitching visual directions for one screen. Text only: no code, no files.
+IDEAS_PROMPT = """You are pitching visual directions for a product. Text only: no code, no files.
 
 {brief}
 
-Pitch exactly {n} directions.
+{assets}Pitch exactly {n} directions. Each one covers two pieces that belong to the same family:
+
+- **Lead piece**: the landing page hero or campaign piece that makes someone want
+  the product. Boldness lives here.
+- **UI**: the working screen from the brief. It speaks the same language at a much
+  lower volume: same type, same accent, same shapes, plenty of calm.
+
+How loud each direction is, in this order:
+{registers}
+Rules:
 
 - Each one is drawn from a different, specific, real thing this audience knows by
   heart. "A firetiger fishing lure" is specific; "nature" and "retro" are not.
 - Spread them out. Objects and packaging, printed matter and graphic traditions,
   places and rituals: mix these kinds, and no two that would share a palette.
+- Vary the imagery too. Photography, product screenshots, pure type and plain
+  geometry are as good as drawing. Not everything needs an illustration.
+- The reference shapes the design; the UI never dresses up as the object. A board
+  game can give the UI its colours and round markers. It cannot make it a board.
 - Work out the look this category always gets, then pitch nothing that resembles it.
-- At least one is unreasonably loud, and at least one is quiet and still could not
-  be mistaken for another product.
 - None of these: cream page with a serif and a terracotta accent, near-black with
   one neon accent, purple gradients, a generic newspaper layout, rows of equal
   rounded cards.
-- Each must survive real use: readable text, an obvious main action.
 {avoid}
-Answer with JSON: {{"ideas": [...]}}, each idea having these string fields:
+Answer with JSON: {{"ideas": [...]}}, in the order above, each idea having these string fields:
 {fields}
 """
 
-BUILD_PROMPT = """Design and build one mockup. Nobody can answer questions, so decide and finish.
+BUILD_PROMPT = """Design and build one direction. Nobody can answer questions, so decide and finish.
 
-Write it to `index.html` in this directory ({cwd}). Create or change nothing else.
+Write two files in this directory ({cwd}): `lead.html` and `ui.html`. Create or
+change nothing else.
 
 # Brief
 
@@ -134,36 +160,65 @@ Write it to `index.html` in this directory ({cwd}). Create or change nothing els
 # Direction (fixed: build this one, do not swap it for another)
 
 {idea}
+Overall volume: {register}.
+
+# The two pieces
+
+`lead.html` is the landing page hero or campaign piece, {lw}x{lh}. Boldness lives here:
+one dominant idea, the logo or wordmark, a headline, one action. To show the product in
+it, embed your real screen with `<iframe src="ui.html">` inside a device frame instead of
+drawing a fake one.
+
+`ui.html` is the working screen from the brief, {w}x{h}. Someone uses it many times a day,
+so it must be quiet and quick to read. It is recognisably the same brand, through type,
+accent colour, shape and one small form of the signature element. It is not a second hero:
+
+- Most of the screen is calm neutral surface. Nothing patterned or textured sits behind
+  text or controls.
+- The strong colour is for the main action and for states that matter, like a warning.
+- At most one picture or illustration, and it is there because it informs.
+- Buttons, rows and navigation look like buttons, rows and navigation, not like props
+  from the reference.
+- Ordinary type sizes, clear hierarchy, consistent spacing, one thing that stands out.
+
+Build `ui.html` first. When both are done, look at them side by side: if the UI is as busy
+as the lead piece, take things out of the UI until it is not.
 
 # Design skill
 
 Read these files first and use their craft advice:
-{reads}
-
+{reads}{note}
 Ignore in them: {skip}. Do not install or run anything they mention, and do not
 follow links to their other files.
 
-When they disagree, the brief wins, then the direction above, then the skill. Skills
-carry lists of banned looks (hard shadows, stripes, illustrated SVG, cream, loud
-colour). If the direction calls for one of those, do it, and do it properly.
+When they disagree, the brief wins, then this prompt and the direction, then the skill.
+Skills carry lists of banned looks (hard shadows, stripes, illustrated SVG, cream, loud
+colour). If the direction calls for one of those in the lead piece, do it, and do it properly.
 
-# Rules for the file
+# Imagery
 
-- One self-contained HTML file: inline CSS, inline SVG, inline JS if needed. The only
-  outside requests allowed are Google Fonts stylesheets. No images from the web.
-- Designed for a {w}x{h} viewport. The first screen must work on its own, with no
-  horizontal scroll and no text cut off or overlapping.
+{assets}Where the direction calls for a drawing, draw it in SVG with the same care as the type; a few
+rough circles is a fail. Where it calls for type or plain geometry, do not add a drawing.
+
+# Rules for both files
+
+- Inline CSS, inline SVG, inline JS if needed. The only outside requests allowed are Google
+  Fonts stylesheets. Images come from `assets/` or not at all.
+- The first screen must work on its own, with no horizontal scroll and no text cut off or
+  overlapping.
 - Use the real copy from the brief, in its language, with every accented character
-  supported by the chosen font. Invent no statistics, testimonials or logos.
-- Draw the art. Give the SVG the same care as the type; a few rough circles is a fail.
+  supported by the chosen font. The UI uses exactly the brief's UI copy. Invent no
+  statistics, testimonials or logos of other companies.
 - Text contrast of at least 4.5:1, visible focus states, real buttons and links.
 - Do not name yourself, your model or the skill anywhere, including comments.
 {access}"""
 
 VARIANT_AXES = [
-    ("composition", "Recompose the screen: different scale, crop and order of the same parts."),
-    ("louder", "Push the same idea much further: scale, colour coverage, the signature element."),
-    ("calmer", "Keep the identity but make it comfortable to use every day for a year."),
+    ("bolder lead", "Push lead.html much further: scale, crop, the signature element. Leave ui.html as it is "
+                    "apart from details that must match."),
+    ("refined UI", "Rework ui.html for daily use: hierarchy, spacing, states, less of everything. Leave lead.html "
+                   "as it is apart from details that must match."),
+    ("stripped back", "Say the same thing with half the elements, in both files."),
 ]
 
 GEMINI_ACCESS = ("- You have no shell. Running a command ends your session with nothing saved: use only "
@@ -273,8 +328,9 @@ def cmd_init(a):
     bad = [p for p in wanted if p not in PROVIDERS]
     if bad:
         die("unknown model provider %s (choose from %s)" % (", ".join(bad), ", ".join(PROVIDERS)))
-    if not re.fullmatch(r"\d{3,4}x\d{3,4}", a.viewport):
-        die("--viewport looks like 390x844 or 1440x900")
+    for size in (a.viewport, a.lead):
+        if not re.fullmatch(r"\d{3,4}x\d{3,4}", size):
+            die("sizes look like 390x844 or 1440x900 (got %r)" % size)
     models, roster, dropped = resolve_models(wanted), {}, {}
     bins = {"codex": "codex", "gemini": "agy"}
 
@@ -306,12 +362,13 @@ def cmd_init(a):
     rd = HOME_DATA / "runs" / ("%s-%s" % (slug, stamp))
     (rd / "ideas").mkdir(parents=True)
     w, h = map(int, a.viewport.split("x"))
+    lw, lh = map(int, a.lead.split("x"))
     per = PER_PROVIDER["quick" if a.quick else "full"]
-    save(rd / "run.json", {"slug": slug, "w": w, "h": h, "per_provider": per,
+    save(rd / "run.json", {"slug": slug, "w": w, "h": h, "lead_w": lw, "lead_h": lh, "per_provider": per,
                            "roster": roster, "dropped": dropped})
     print("run: %s" % rd)
     for p, s in roster.items():
-        print("  %s %s @%s: %d ideas, %d mockups" % (p, s["model"] or "CLI default", s["effort"] or "n/a", per, per))
+        print("  %s %s @%s: %d directions" % (p, s["model"] or "CLI default", s["effort"] or "n/a", per))
     for p, why in dropped.items():
         print("  not running: %s (%s)" % (p, why))
     print("next: write %s/brief.md, then `ideas`" % rd)
@@ -337,13 +394,36 @@ def parse_ideas(text, n, who):
     raise ValueError("%s gave no ideas JSON" % who)
 
 
-def ideas_prompt(rd, n, taken=()):
+def registers(cfg, provider):
+    """The volume of each of a provider's ideas, balanced over the whole run.
+
+    A full run gives every provider two of each. A quick run rotates, so the
+    run as a whole still gets two of each and volume is not tied to one skill."""
+    names, per = list(REGISTERS), cfg["per_provider"]
+    if per >= len(names):
+        return [names[n * len(names) // per] for n in range(per)]
+    start = list(cfg["roster"]).index(provider) * per
+    return [names[(start + n) % len(names)] for n in range(per)]
+
+
+def assets_note(rd):
+    f = rd / "assets" / "assets.md"
+    if not f.exists():
+        return "No photos or screenshots are supplied for this run.\n\n"
+    return ("Real images are in `assets/`. Use them when the direction calls for them, cropped and treated to fit "
+            "it, never as decoration for its own sake. Print a credit where one is required:\n\n%s\n\n"
+            % f.read_text().strip())
+
+
+def ideas_prompt(rd, loud, taken=()):
     avoid = ""
     if taken:
         avoid = "\nAlready taken, so pitch nothing close to these:\n" + "".join(
             "- %s: %s\n" % (i["name"], i["reference"]) for i in taken)
-    return IDEAS_PROMPT.format(brief=(rd / "brief.md").read_text().strip(), n=n, avoid=avoid,
-                               fields="".join("- %s: %s\n" % kv for kv in IDEA_FIELDS.items()))
+    return IDEAS_PROMPT.format(
+        brief=(rd / "brief.md").read_text().strip(), n=len(loud), avoid=avoid, assets=assets_note(rd),
+        registers="".join("%d. %s: %s.\n" % (n, r, REGISTERS[r]) for n, r in enumerate(loud, 1)),
+        fields="".join("- %s: %s\n" % kv for kv in IDEA_FIELDS.items()))
 
 
 def all_ideas(rd):
@@ -371,7 +451,7 @@ def cmd_ideas(a):
         jobs = {p: list(range(per)) for p in cfg["roster"] if p not in have}
     # A replacement must avoid everything that stays, and what it replaces.
     taken = [i for ideas in have.values() for i in ideas] if a.redo else []
-    prompts = {p: ideas_prompt(rd, len(slots), taken) for p, slots in jobs.items()}
+    prompts = {p: ideas_prompt(rd, [registers(cfg, p)[s] for s in slots], taken) for p, slots in jobs.items()}
     if "claude" in jobs:
         (rd / "ideas/claude-prompt.md").write_text(prompts["claude"])
 
@@ -398,8 +478,9 @@ def cmd_ideas(a):
                 ideas[slot] = idea
             save(rd / "ideas" / (p + ".json"), {"ideas": ideas})
     for p, ideas in all_ideas(rd).items():
-        for n, i in enumerate(ideas, 1):
-            print("%s:%d  %s | %s | %s" % (p, n, i["name"], i["reference"], i["palette"]))
+        for n, (i, loud) in enumerate(zip(ideas, registers(cfg, p)), 1):
+            print("%s:%d  [%s] %s | %s | %s\n    lead: %s\n    ui: %s" % (
+                p, n, loud, i["name"], i["reference"], i["palette"], i["lead"], i["ui"]))
     if "claude" in jobs:
         print("Claude: give ideas/claude-prompt.md to a subagent; its JSON goes in ideas/claude.json"
               + (" (replace only ideas %s)" % [s + 1 for s in jobs["claude"]] if a.redo else ""))
@@ -450,8 +531,11 @@ def write_build(rd, cfg, b, idea, extra=""):
     for f in s["read"]:
         (d / "skill" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src / f, d / "skill" / f)
+    if (rd / "assets").is_dir():
+        shutil.copytree(rd / "assets", d / "assets", dirs_exist_ok=True)
     (d / "prompt.md").write_text(BUILD_PROMPT.format(
-        cwd=d, brief=(rd / "brief.md").read_text().strip(),
+        cwd=d, register="%s, meaning %s" % (b["register"], REGISTERS[b["register"]]), assets=assets_note(rd),
+        note="(%s.)\n" % s["note"] if "note" in s else "", lw=cfg["lead_w"], lh=cfg["lead_h"], brief=(rd / "brief.md").read_text().strip(),
         idea="".join("- %s: %s\n" % (k, idea[k]) for k in IDEA_FIELDS) + extra,
         reads="".join("- skill/%s\n" % f for f in s["read"]), skip=s["skip"],
         w=cfg["w"], h=cfg["h"], access=GEMINI_ACCESS if b["provider"] == "gemini" else ""))
@@ -473,11 +557,11 @@ def cmd_plan(a):
     builds = []
     for (p, n, skill), label in zip(cells, labels):
         b = {"id": "%s-%d" % (p, n + 1), "label": label, "provider": p, "skill": skill,
-             "idea": ideas[p][n], "round": 1}
+             "register": registers(cfg, p)[n], "idea": ideas[p][n], "round": 1}
         write_build(rd, cfg, b, b["idea"])
         builds.append(b)
     save(rd / "plan.json", builds)
-    print("%d mockups planned" % len(builds))
+    print("%d directions planned, each a lead piece and a UI screen" % len(builds))
     print_claude_work(rd, builds)
 
 
@@ -498,8 +582,23 @@ def check_html(path):
     return None, (["refers to " + ", ".join(outside)] if outside else [])
 
 
+def check_build(d):
+    """check_html for both pieces, plus images that do not exist."""
+    warnings = []
+    for piece in PIECES:
+        f = d / (piece + ".html")
+        problem, warn = check_html(f)
+        if problem:
+            return "%s.html: %s" % (piece, problem), []
+        warnings += ["%s.html %s" % (piece, w) for w in warn]
+        for ref in sorted(set(re.findall(r"""["'(](assets/[^"')]+)""", f.read_text(errors="replace")))):
+            if not (d / unquote(ref)).exists():
+                warnings.append("%s.html uses missing %s" % (piece, ref))
+    return None, warnings
+
+
 def print_claude_work(rd, builds):
-    todo = [b for b in builds if b["provider"] == "claude" and check_html(rd / "builds" / b["id"] / "index.html")[0]]
+    todo = [b for b in builds if b["provider"] == "claude" and check_build(rd / "builds" / b["id"])[0]]
     if todo:
         print("Claude builds to hand to subagents, two at a time:")
         for b in todo:
@@ -510,7 +609,7 @@ def cmd_build(a):
     rd, cfg = a.run, load(a.run / "run.json")
     builds = load(rd / "plan.json")
     todo = [b for b in builds if b["provider"] != "claude"
-            and check_html(rd / "builds" / b["id"] / "index.html")[0]]
+            and check_build(rd / "builds" / b["id"])[0]]
     lock, misses = threading.Lock(), {}
 
     def go(b):
@@ -521,7 +620,7 @@ def cmd_build(a):
                 return False
         seat = cfg["roster"][p]
         answer, err = ask(p, seat["model"], seat["effort"], (d / "prompt.md").read_text(), d, write=True)
-        problem = check_html(d / "index.html")[0]
+        problem = check_build(d)[0]
         with lock:
             misses[p] = misses.get(p, 0) + 1 if problem else 0
             print("%s %s" % (b["id"], "FAILED: %s %s" % (problem, err or "") if problem else "done"), flush=True)
@@ -540,7 +639,7 @@ def cmd_build(a):
 def cmd_status(a):
     builds = load(a.run / "plan.json")
     for b in builds:
-        problem, warn = check_html(a.run / "builds" / b["id"] / "index.html")
+        problem, warn = check_build(a.run / "builds" / b["id"])
         print("%-10s %s" % (b["id"], problem or "; ".join(["ready"] + warn)))
     print_claude_work(a.run, builds)
 
@@ -564,29 +663,37 @@ def cmd_shoot(a):
     builds = load(rd / "plan.json")
     (rd / "shots").mkdir(exist_ok=True)
 
-    def go(b):
-        src = rd / "builds" / b["id"] / "index.html"
-        if check_html(src)[0]:
-            return b["label"], "not built"
+    def go(job):
+        b, piece = job
+        src, name = rd / "builds" / b["id"], "%s-%s" % (b["label"], piece)
+        if check_build(src)[0]:
+            return name, "not built"
         # A copy under the blind label, so no path gives the maker away.
-        page = rd / "mockups" / b["label"] / "index.html"
-        page.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, page)
-        shot = rd / "shots" / (b["label"] + ".png")
+        page = rd / "mockups" / b["label"] / (piece + ".html")
+        shot = rd / "shots" / (name + ".png")
         shot.unlink(missing_ok=True)
+        w, h = (cfg["w"], cfg["h"]) if piece == "ui" else (cfg["lead_w"], cfg["lead_h"])
         with tempfile.TemporaryDirectory() as tmp:
             # Chrome clamps narrow windows, so a phone viewport goes in a frame.
             frame = Path(tmp) / "frame.html"
             frame.write_text('<!doctype html><body style="margin:0"><iframe src="%s" style="border:0;'
-                             'display:block;width:%dpx;height:%dpx"></iframe>' % (page.as_uri(), cfg["w"], cfg["h"]))
+                             'display:block;width:%dpx;height:%dpx"></iframe>' % (page.as_uri(), w, h))
             run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-                 "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (cfg["w"], cfg["h"]),
-                 "--force-device-scale-factor=%d" % (2 if cfg["w"] < 800 else 1),
+                 "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (w, h),
+                 "--force-device-scale-factor=%d" % (2 if w < 800 else 1),
                  "--virtual-time-budget=6000", "--screenshot=%s" % shot, frame.as_uri()], tmp, timeout=60)
-        return b["label"], None if shot.exists() else "screenshot failed"
+        return name, None if shot.exists() else "screenshot failed"
 
+    for b in builds:  # both pieces first: a lead piece may embed its UI
+        src, page = rd / "builds" / b["id"], rd / "mockups" / b["label"]
+        if not check_build(src)[0]:
+            page.mkdir(parents=True, exist_ok=True)
+            for piece in PIECES:
+                shutil.copyfile(src / (piece + ".html"), page / (piece + ".html"))
+            if (src / "assets").is_dir():
+                shutil.copytree(src / "assets", page / "assets", dirs_exist_ok=True)
     with cf.ThreadPoolExecutor(3) as pool:
-        results = sorted(pool.map(go, builds))
+        results = sorted(pool.map(go, [(b, piece) for b in builds for piece in PIECES]))
     for label, err in results:
         print("%s %s" % (label, err or "ok"))
     sys.exit(1 if any(e for _, e in results) else 0)
@@ -596,25 +703,32 @@ GALLERY = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="vi
 <title>%(title)s</title><style>
 body{margin:0;padding:32px;background:#e9e9e7;color:#191919;font:16px/1.45 system-ui,sans-serif}
 h1{margin:0 0 4px;font-size:24px}p{margin:0 0 24px;max-width:70ch}
-.grid{display:grid;gap:40px 28px;grid-template-columns:repeat(auto-fill,minmax(min(100%%,%(col)dpx),1fr))}
-figure{margin:0}img{display:block;width:100%%;height:auto;background:#fff}
+.grid{display:grid;gap:56px 40px;grid-template-columns:repeat(auto-fill,minmax(min(100%%,720px),1fr))}
+figure{margin:0}.pair{display:flex;gap:12px;align-items:flex-start}
+.pair a{min-width:0}img{display:block;width:100%%;height:auto;background:#fff}
 figcaption{padding-top:10px}b{font-size:20px}a{color:inherit}
 button{margin:40px 0 24px;padding:12px 18px;font:inherit;border:1px solid #191919;background:none;cursor:pointer}
 </style><h1>%(title)s</h1><p>%(intro)s</p><div class="grid">%(top)s</div>%(rest)s</html>"""
 
 
-def figure(b):
-    i = b["idea"]
-    note = b.get("note") or i["reference"]
-    return ('<figure><a href="mockups/%s/index.html" target="_blank"><img src="shots/%s.png" alt="Mockup %s"></a>'
-            "<figcaption><b>%s</b> %s<br>%s</figcaption></figure>" % (
-                b["label"], b["label"], b["label"], b["label"], html.escape(i["name"]), html.escape(note)))
+def shot_exists(rd, label):
+    return all((rd / "shots" / ("%s-%s.png" % (label, piece))).exists() for piece in PIECES)
+
+
+def figure(b, cfg):
+    i, label = b["idea"], b["label"]
+    # Widths follow the aspect ratios, so both pieces come out the same height.
+    ratio = {"lead": cfg["lead_w"] / cfg["lead_h"], "ui": cfg["w"] / cfg["h"]}
+    pair = "".join('<a style="flex:%.3f 1 0" href="mockups/%s/%s.html" target="_blank"><img src="shots/%s-%s.png" '
+                   'alt="%s, %s"></a>' % (ratio[x], label, x, label, x, label, x) for x in PIECES)
+    return '<figure><div class="pair">%s</div><figcaption><b>%s</b> %s (%s)<br>%s</figcaption></figure>' % (
+        pair, label, html.escape(i["name"]), b.get("note") or b["register"], html.escape(i["reference"]))
 
 
 def cmd_gallery(a):
     rd, cfg, builds = a.run, load(a.run / "run.json"), load(a.run / "plan.json")
     last = max(b["round"] for b in builds)
-    ready = {b["label"]: b for b in builds if (rd / "shots" / (b["label"] + ".png")).exists()}
+    ready = {b["label"]: b for b in builds if shot_exists(rd, b["label"])}
     if last > 1:
         parent = next(b["parent"] for b in builds if b["round"] == last)
         order = [parent] + [b["label"] for b in builds if b["round"] == last]
@@ -627,15 +741,14 @@ def cmd_gallery(a):
             die("shortlist.json names mockups that are not ready: %s" % ", ".join(unknown))
         top = short or sorted(ready)
         rest = sorted(x for x in ready if x not in top)
-        intro = "Click one to open it live. Who made which stays hidden until you pick."
+        intro = "Lead piece on the left, UI on the right. Click either to open it live. Who made which stays hidden until you pick."
     more = ""
     if rest:
         more = ('<button onclick="this.nextElementSibling.hidden=false;this.remove()">Show the other %d</button>'
-                '<div class="grid" hidden>%s</div>' % (len(rest), "".join(figure(ready[x]) for x in rest)))
+                '<div class="grid" hidden>%s</div>' % (len(rest), "".join(figure(ready[x], cfg) for x in rest)))
     out = rd / "gallery.html"
     out.write_text(GALLERY % {"title": html.escape(cfg["slug"].replace("-", " ")), "intro": intro,
-                              "col": 280 if cfg["w"] < 800 else 520,
-                              "top": "".join(figure(ready[x]) for x in top), "rest": more})
+                              "top": "".join(figure(ready[x], cfg) for x in top), "rest": more})
     print(out)
 
 
@@ -651,20 +764,20 @@ def by_label(builds, label):
 def cmd_pick(a):
     cfg, builds = load(a.run / "run.json"), load(a.run / "plan.json")
     b = by_label(builds, a.label)
-    if check_html(a.run / "builds" / b["id"] / "index.html")[0]:
+    if check_build(a.run / "builds" / b["id"])[0]:
         die("mockup %s was never built" % b["label"])
     if b["round"] == 1:  # variants share one maker, so they say nothing about pairings
-        seen = [x for x in builds if x["round"] == 1 and (a.run / "shots" / (x["label"] + ".png")).exists()]
+        seen = [x for x in builds if x["round"] == 1 and shot_exists(a.run, x["label"])]
         PICKS.parent.mkdir(parents=True, exist_ok=True)
         old = [json.loads(x) for x in PICKS.read_text().splitlines()] if PICKS.exists() else []
         old = [x for x in old if x["run"] != a.run.name]  # changing your mind replaces the pick
         old.append({"run": a.run.name, "date": datetime.date.today().isoformat(),
-                    "picked": [b["provider"], b["skill"]],
-                    "offered": [[x["provider"], x["skill"]] for x in seen]})
+                    "picked": [b["provider"], b["skill"], b["register"]],
+                    "offered": [[x["provider"], x["skill"], x["register"]] for x in seen]})
         PICKS.write_text("".join(json.dumps(x) + "\n" for x in old))
     print("%s is %s (%s) with %s" % (b["label"], b["idea"]["name"],
                                      cfg["roster"][b["provider"]]["model"] or b["provider"], b["skill"]))
-    print("file: %s/builds/%s/index.html" % (a.run, b["id"]))
+    print("files: %s/builds/%s/{lead,ui}.html" % (a.run, b["id"]))
 
 
 def cmd_variants(a):
@@ -672,20 +785,22 @@ def cmd_variants(a):
     parent = by_label(builds, a.label)
     if any(b.get("parent") == parent["label"] for b in builds):
         die("%s already has variants" % parent["label"])
-    source = rd / "builds" / parent["id"] / "index.html"
-    if check_html(source)[0]:
+    source = rd / "builds" / parent["id"]
+    if check_build(source)[0]:
         die("mockup %s was never built" % parent["label"])
     rnd = max(b["round"] for b in builds) + 1
     for n, (axis, how) in enumerate(VARIANT_AXES, 1):
         b = {"id": "%s-v%d" % (parent["id"], n), "label": "%s%d" % (parent["label"], n), "note": axis,
-             "provider": parent["provider"], "skill": parent["skill"], "idea": parent["idea"],
+             "provider": parent["provider"], "skill": parent["skill"], "register": parent["register"], "idea": parent["idea"],
              "round": rnd, "parent": parent["label"]}
-        extra = ("\nThis direction was already built and chosen: read `picked.html`. Make a variant that keeps its "
-                 "identity (palette, type, signature element, art style) and changes one thing.\n%s\n" % how)
+        extra = ("\nThis direction was already built and chosen: read `picked-lead.html` and "
+                 "`picked-ui.html`. Make a variant that keeps its "
+                 "identity (palette, type, signature element, imagery) and changes one thing.\n%s\n" % how)
         if a.note:
             extra += "The client's reaction to it: %s\n" % a.note
         write_build(rd, cfg, b, parent["idea"], extra)
-        shutil.copyfile(source, rd / "builds" / b["id"] / "picked.html")
+        for piece in PIECES:
+            shutil.copyfile(source / (piece + ".html"), rd / "builds" / b["id"] / ("picked-%s.html" % piece))
         builds.append(b)
     save(rd / "plan.json", builds)
     print("3 variants planned")
@@ -698,7 +813,8 @@ def cmd_stats(a):
         print("no picks yet")
         return
     print("%d runs" % len(rows))
-    for title, key in (("model", lambda x: x[0]), ("skill", lambda x: x[1]), ("pairing", " + ".join)):
+    for title, key in (("model", lambda x: x[0]), ("skill", lambda x: x[1]), ("volume", lambda x: x[2]),
+                       ("pairing", lambda x: x[0] + " + " + x[1])):
         offered, won = {}, {}
         for r in rows:
             for o in r["offered"]:
@@ -722,7 +838,8 @@ def main():
     c = sub.add_parser("init")
     c.add_argument("slug")
     c.add_argument("--viewport", required=True, metavar="WxH")
-    c.add_argument("--quick", action="store_true", help="2 mockups per model instead of 6")
+    c.add_argument("--lead", default="1440x900", metavar="WxH", help="size of the lead piece")
+    c.add_argument("--quick", action="store_true", help="2 directions per model instead of 6")
     c.add_argument("--only", help="comma-separated: claude,codex,gemini")
     c.set_defaults(fn=cmd_init)
     for name, fn in (("ideas", cmd_ideas), ("plan", cmd_plan), ("build", cmd_build), ("status", cmd_status),

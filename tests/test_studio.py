@@ -45,6 +45,35 @@ class Assign(unittest.TestCase):
         self.assertEqual(set(pairs.values()), {1})
 
 
+class Registers(unittest.TestCase):
+    def spread(self, per):
+        cfg = {"per_provider": per, "roster": dict.fromkeys(studio.PROVIDERS)}
+        cells = studio.assign(studio.PROVIDERS, per, list(studio.SKILLS))
+        loud = {p: studio.registers(cfg, p) for p in studio.PROVIDERS}
+        return collections.Counter((loud[p][n], s) for p, n, s in cells)
+
+    def test_full_run_mixes_volume_with_every_skill_evenly(self):
+        pairs = self.spread(6)
+        self.assertEqual((len(pairs), set(pairs.values())), (9, {2}))
+
+    def test_quick_run_has_two_of_each_volume_with_different_skills(self):
+        pairs = self.spread(2)
+        self.assertEqual(set(pairs.values()), {1})
+        self.assertEqual(set(collections.Counter(r for r, _ in pairs).values()), {2})
+
+
+class CheckBuild(unittest.TestCase):
+    def test_needs_both_pieces_and_notes_missing_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "lead.html").write_text(PAGE.replace("<body>", '<body><img src="assets/a%20b.jpg"><img src="assets/c.jpg">'))
+            self.assertIn("ui.html", studio.check_build(d)[0])
+            (d / "ui.html").write_text(PAGE)
+            (d / "assets").mkdir()
+            (d / "assets/a b.jpg").write_text("x")
+            self.assertEqual(studio.check_build(d), (None, ["lead.html uses missing assets/c.jpg"]))
+
+
 class ParseIdeas(unittest.TestCase):
     def test_reads_json_inside_prose_and_fences(self):
         text = "Sure {not json}\n```json\n%s\n```" % json.dumps({"ideas": [idea(1), idea(2)]})
@@ -77,7 +106,7 @@ class Prompts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             rd = Path(d)
             (rd / "brief.md").write_text("Show {name} and {0}")
-            self.assertIn("Show {name} and {0}", studio.ideas_prompt(rd, 2))
+            self.assertIn("Show {name} and {0}", studio.ideas_prompt(rd, ["lowkey", "loud"]))
 
 
 class Cli(unittest.TestCase):
@@ -97,7 +126,7 @@ class Cli(unittest.TestCase):
         (self.run_dir / "ideas").mkdir(parents=True)
         (self.run_dir / "brief.md").write_text("A brief")
         seats = {p: {"model": p + "-model", "effort": "high"} for p in studio.PROVIDERS}
-        studio.save(self.run_dir / "run.json", {"slug": "demo", "w": 390, "h": 844, "per_provider": 2,
+        studio.save(self.run_dir / "run.json", {"slug": "demo", "w": 390, "h": 844, "lead_w": 1440, "lead_h": 900, "per_provider": 2,
                                                 "roster": seats, "dropped": {}})
         for p in studio.PROVIDERS:
             studio.save(self.run_dir / "ideas" / (p + ".json"), {"ideas": [idea(p + "1"), idea(p + "2")]})
@@ -111,8 +140,9 @@ class Cli(unittest.TestCase):
         builds = studio.load(self.run_dir / "plan.json")
         (self.run_dir / "shots").mkdir(exist_ok=True)
         for b in builds:
-            (self.run_dir / "builds" / b["id"] / "index.html").write_text(PAGE)
-            (self.run_dir / "shots" / (b["label"] + ".png")).write_bytes(b"png")
+            for piece in studio.PIECES:
+                (self.run_dir / "builds" / b["id"] / (piece + ".html")).write_text(PAGE)
+                (self.run_dir / "shots" / ("%s-%s.png" % (b["label"], piece))).write_bytes(b"png")
         return builds
 
     def test_whole_round(self):
@@ -127,7 +157,7 @@ class Cli(unittest.TestCase):
         self.studio("gallery", run)
         page = (self.run_dir / "gallery.html").read_text()
         self.assertIn("Show the other 3", page)
-        self.assertLess(page.index("Mockup B"), page.index("Mockup A"))
+        self.assertLess(page.index("<b>B</b>"), page.index("<b>A</b>"))
         for secret in list(studio.SKILLS) + ["codex-model", "builds/"]:
             self.assertNotIn(secret, page)
 
@@ -140,7 +170,7 @@ class Cli(unittest.TestCase):
         self.assertEqual([b["label"] for b in variants], ["B1", "B2", "B3"])
         d = self.run_dir / "builds" / variants[0]["id"]
         self.assertIn("more fish", (d / "prompt.md").read_text())
-        self.assertEqual((d / "picked.html").read_text(), PAGE)
+        self.assertEqual((d / "picked-ui.html").read_text(), PAGE)
         self.finish()
         self.studio("gallery", run)
         self.assertEqual((self.run_dir / "gallery.html").read_text().count("<figure>"), 4)

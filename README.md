@@ -157,12 +157,12 @@ it"), and anything it changes in the working tree is reported back.
 Follow-ups resume the same consultant session. Same data-exposure rule as
 council: Codex, Grok, and Gemini send what they read to their providers.
 
-### design-directions — eighteen mockups, one pick
+### design-directions — eighteen directions, one pick
 
-For a new screen that should not look like every other app. Claude, Codex and
+For a new product that should not look like every other app. Claude, Codex and
 Gemini each pitch ideas taken from real things your audience knows by heart,
-then build them as HTML mockups, each guided by one design skill. Skills
-compete instead of being blended into the average.
+then build them, each guided by one design skill. Skills compete instead of
+being blended into the average.
 
 ```text
 /plugin install design-directions@bro-code
@@ -171,14 +171,18 @@ compete instead of being blended into the average.
 /design-directions stats
 ```
 
+- **Loud hero, calm UI** — every direction is a lead piece that may shout and a
+  working screen that may not, in the same visual language.
+- **Quiet ones too** — a third of the directions are minimal and geometric, and
+  directions can use your real photos and screenshots.
 - **Ideas before pixels** — duplicates and default looks are replaced before
   anything is built.
 - **Blind pick** — a judge that sees only screenshots sorts the gallery, and
-  the model and skill behind each mockup stay hidden until you choose.
+  the model and skill behind each direction stay hidden until you choose.
 - **Learns your taste** — every pick is recorded, so `stats` shows which
   models and skills you actually like.
 
-The default run makes 18 mockups, six per model, and can take a real bite out
+The default run makes 18 directions, six per model, and can take a real bite out
 of your subscription limits. `--quick` makes 6. Interrupted runs resume. It
 needs Python 3, git, and Chrome, Chromium or Edge; Codex and Gemini are
 optional. Your brief is sent to OpenAI and Google when they run.

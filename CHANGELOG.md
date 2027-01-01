@@ -10,13 +10,19 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 #### Added
 
-- `/design-directions` for new screens. Claude, Codex and Gemini each pitch
-  six ideas drawn from real things the audience knows, then build them as
-  HTML mockups: 3 models × 3 design skills × 2 ideas. `--quick` makes 6.
+- `/design-directions` for new products. Claude, Codex and Gemini each pitch
+  six ideas drawn from real things the audience knows: 3 models × 3 design
+  skills × 2 ideas. `--quick` makes 6 in total.
+- Every direction is two pieces. The lead piece (landing hero or campaign)
+  carries the boldness, and the UI screen speaks the same language quietly.
+  In a first version with one screen per idea, the UIs turned into posters.
+- A third of the directions are lowkey, a third balanced and a third loud,
+  dealt out evenly across models and skills.
+- Real photos and screenshots can be supplied to every builder, with credits.
 - A blind gallery. A judge that sees only screenshots picks the top six, the
   rest stay one click away, and who made what is hidden until you pick. The
   pick is recorded, and `/design-directions stats` shows your taste so far.
-- Three variants of the winner: recomposed, louder, calmer.
+- Three variants of the winner: bolder lead, refined UI, stripped back.
 - frontend-design, Impeccable and unslop are fetched as Markdown from pinned
   commits. None of their scripts or hooks run.
 

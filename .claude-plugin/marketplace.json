@@ -19,7 +19,7 @@
     },
     {
       "name": "design-directions",
-      "description": "Bold visual directions for a new screen: Claude, Codex and Gemini pitch ideas from real-world references and build them as mockups with competing design skills, then you pick from a blind gallery",
+      "description": "Visual directions for a new product: Claude, Codex and Gemini pitch ideas from real-world references and build each as a bold lead piece plus a calm UI with competing design skills, then you pick from a blind gallery",
       "source": "./plugins/design-directions"
     },
     {
