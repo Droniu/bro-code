@@ -60,7 +60,7 @@ Then `$STUDIO shoot $RUN`, and a fresh Agent as judge that has not seen this con
 
 > Read `$RUN/brief.md` and `$RUN/screens.json`, then look at every image in `$RUN/shots/`. Open nothing else in that directory. The number in a file name is the screen, in the order of `screens.json`, and the letter is a version of it. `-ui` is what the window shows first and `-full`, where there is one, is the whole page. One version of each screen is what users have today. You are not told which, and you should not guess.
 >
-> For each screen, rank all versions by how well they serve the purpose given in `screens.json`, for people who use it as often as the brief says. Newer, bolder or busier is not better. Broken versions (cut-off or overlapping text, unreadable contrast, missing images) go last. Write `{"<screen name>": ["1B", "1A", ...]}` to `$RUN/ranking.json`, best first. Reply with one line per version: what works and what is wrong.
+> For each screen, rank all versions by how well they serve the purpose given in `screens.json`, for people who use it as often as the brief says. Newer, bolder or busier is not better. Broken versions (cut-off or overlapping text, unreadable contrast, missing images) go last. Write `{"<screen name>": [{"version": "1B", "good": "...", "bad": "..."}, ...]}` to `$RUN/ranking.json`, best first. `good` and `bad` are one short, plain sentence each, for someone who sees the pictures beside them. Do not compare with other versions by letter.
 
 ## 5. Result
 

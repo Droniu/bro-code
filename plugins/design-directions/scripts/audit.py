@@ -448,76 +448,117 @@ def cmd_plan(a):
 
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>%(title)s</title><style>
-body{margin:0;padding:32px;background:#e9e9e7;color:#191919;font:16px/1.5 system-ui,sans-serif}
-h1{margin:0 0 4px;font-size:24px}h2{margin:72px 0 4px;font-size:22px}h3{margin:28px 0 6px;font-size:16px}
-p,ul,ol{max-width:75ch;margin:0 0 12px}ul,ol{padding-left:22px}li{margin-bottom:8px}a{color:inherit}
-.call{font-weight:600}.sev{font-size:13px;color:#555}img{display:block;width:100%%;height:auto;background:#fff}
-.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:%(pair)dpx;margin:40px 0 8px}
-.pair span{display:block;padding-bottom:6px;font-size:14px;color:#555}.one{max-width:%(one)dpx}
-summary{cursor:pointer;padding:8px 0}b.l{font-size:20px}
-</style><h1>%(title)s</h1><p>%(intro)s</p>%(body)s</html>"""
+body{margin:0 auto;padding:40px 32px 120px;max-width:%(wide)dpx;background:#e9e9e7;color:#191919;font:16px/1.5 system-ui,sans-serif}
+h1{margin:0 0 8px;font-size:28px}h2{margin:0 0 8px;font-size:26px}h3{margin:48px 0 8px;font-size:19px}
+h4{margin:24px 0 6px;font-size:16px}p,ul,ol{max-width:75ch;margin:0 0 12px}ul,ol{padding-left:22px}li{margin-bottom:8px}
+a{color:inherit}.call{font-size:19px;font-weight:600}.dim{color:#555}img{display:block;width:100%%;height:auto;background:#fff}
+section{margin-top:72px;padding-top:32px;border-top:2px solid #191919}
+article{margin:24px 0 40px;padding:24px;background:#fff;border-radius:8px}article h3{margin:0 0 8px;font-size:22px}
+.problems ol{max-width:none;columns:2 420px;column-gap:56px}.problems li{break-inside:avoid;margin-bottom:16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0 8px}.pair img{outline:1px solid #ccc}
+.pair span{display:block;padding-bottom:6px;font-weight:600}.one{max-width:%(one)dpx;margin-top:24px}
+summary{cursor:pointer;padding:6px 0;text-decoration:underline;text-underline-offset:3px}
+</style><h1>%(title)s</h1>%(body)s</html>"""
+AMOUNT = {"polish": "Same layout, details fixed.", "restructure": "Same brand, the page is reorganised.",
+          "stretch": "A different way to do the same job."}
 
 
 def esc(x):
     return html.escape(str(x))
 
 
-def section(rd, s, f, builds, order):
-    name, call = s["name"], {"leave": "Change nothing. It is good.", "polish": "Polish it.", "rework": "Rework it."}
-    if f["verdict"] == "leave" and f["findings"]:
-        call["leave"] = "Keep the design. Fix the points below in place."
-    now = "screens/%s/live.png" % name
-    out = "<h2>%s</h2><p class=call>%s</p><p>%s</p>" % (esc(name), call[f["verdict"]], esc(f["why"]))
-    mine = {b["label"]: b for b in builds if b["screen"] == name}
-    orig = next((x for x, b in mine.items() if b.get("original")), None)
-    if order and order[0] == orig:
-        out += ("<p class=call>The judge did not know which screen was the current one, and ranked it above every "
-                "redesign. Keep it, and fix the findings in place if they bother you.</p>")
-    if f["keep"]:
-        out += "<h3>Keep</h3><ul>%s</ul>" % "".join("<li>%s</li>" % esc(k) for k in f["keep"])
+def nth(n):
+    return "%d%s" % (n, {1: "st", 2: "nd", 3: "rd"}.get(n if n < 20 else n % 10, "th"))
+
+
+def listing(items, tag="ul"):
+    return "<%s>%s</%s>" % (tag, "".join("<li>%s</li>" % x for x in items), tag)
+
+
+def pair(now, after, link=None):
+    after = '<img loading=lazy src="%s" alt="after">' % after
+    return ('<div class=pair><div><span>Now</span><img loading=lazy src="%s" alt="now"></div><div><span>After</span>%s'
+            "</div></div>") % (now, '<a href="%s" target="_blank">%s</a>' % (link, after) if link else after)
+
+
+def version(rd, s, b, place, note):
+    """One redesign, readable from top to bottom: what it is, what the judge said, pictures, changes."""
+    label, name = b["label"], s["name"]
+    out = "<article><h3>Version %s%s</h3><p>%s</p>" % (
+        label, ", the judge's %s choice" % nth(place) if place else "", AMOUNT[b["level"]])
+    for key, title in (("good", "Good"), ("bad", "Not so good")):
+        if note.get(key):
+            out += "<p><b>%s:</b> %s</p>" % (title, esc(note[key]))
+    out += pair("screens/%s/live.png" % name, "shots/%s-ui.png" % label, "mockups/%s/ui.html" % label)
+    if b.get("full"):
+        out += "<details><summary>See the whole page, now and after</summary>%s</details>" % pair(
+            "screens/%s/full.png" % name, "shots/%s-full.png" % label)
+    changes = [esc(re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", x).replace("`", "").replace("**", ""))
+               for x in (rd / "builds" / b["id"] / "changes.md").read_text(errors="replace").splitlines()
+               if x.strip() and not x.startswith("#")]
+    out += "<h4>What changed</h4>" + listing(changes[:4])
+    if changes[4:]:
+        out += "<details><summary>%d smaller changes</summary>%s</details>" % (len(changes) - 4, listing(changes[4:]))
+    return out + '<p><a href="mockups/%s/ui.html" target="_blank">Open version %s in the browser</a></p></article>' % (label, label)
+
+
+def headline(f):
+    if f["verdict"] == "leave":
+        return "Keep the design, fix a few points in place." if f["findings"] else "Change nothing. It is good."
+    return {"polish": "Keep the structure, fix the details.", "rework": "The structure needs to change."}[f["verdict"]]
+
+
+def section(rd, s, f, builds, ranked):
+    """One screen: verdict, problems, versions, what to protect."""
+    name, call = s["name"], headline(f)
+    out = "<section id=%s><h2>%s</h2><p class=call>%s</p><p>%s</p>" % (name, esc(name), call, esc(f["why"]))
     if f["findings"]:
-        out += "<h3>%s</h3><ol>%s</ol>" % ("Worth fixing in place" if f["verdict"] == "leave" else "Problems", "".join(
-            "<li><b>%s</b> <span class=sev>%s, %s</span><br>%s %s<br>Fix: %s</li>" % tuple(
-                esc(x[k]) for k in ("title", "severity", "where", "problem", "cost", "fix")) for x in f["findings"]))
-    if not mine:
-        return out + '<div class=one><img src="%s" alt="%s today"></div>' % (now, esc(name))
-    for label in order:
-        b = mine[label]
-        if b.get("original"):
-            out += "<p class=sev>The judge ranked the current screen here.</p>"
-            continue
-        lines = [re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", x).replace("`", "").replace("**", "")
-                 for x in (rd / "builds" / b["id"] / "changes.md").read_text(errors="replace").splitlines()
-                 if x.strip() and not x.startswith("#")]
-        whole = ""
-        if b.get("full"):
-            whole = ('<details><summary>Compare the whole page</summary><div class=pair><div><span>Now</span><img loading=lazy '
-                     'src="screens/%s/full.png" alt="now"></div><div><span>After</span><img loading=lazy '
-                     'src="shots/%s-full.png" alt="%s"></div></div></details>' % (name, label, label))
-        out += ('<div class=pair><div><span>Now</span><a href="%s"><img src="%s" alt="now"></a></div><div><span>After</span>'
-                '<a href="mockups/%s/ui.html" target="_blank"><img src="shots/%s-ui.png" alt="%s"></a></div></div>%s'
-                "<b class=l>%s</b> %s<details><summary>What changed</summary><ul>%s</ul></details>") % (
-                    now, now, label, label, label, whole, label, b["level"], "".join("<li>%s</li>" % esc(x) for x in lines))
-    return out
+        out += "<h3>Problems</h3><div class=problems>" + listing(
+            ["<b>%s</b><br>%s %s<details><summary>Where, and how to fix it</summary><p>%s (%s).</p><p>%s</p></details>" % tuple(
+                esc(x[k]) for k in ("title", "problem", "cost", "where", "severity", "fix")) for x in f["findings"]], "ol") + "</div>"
+    mine = {b["label"]: b for b in builds if b["screen"] == name}
+    if mine:
+        order = [r["version"] for r in ranked]
+        notes = {r["version"]: r for r in ranked}
+        orig = next(x for x, b in mine.items() if b.get("original"))
+        out += "<h3>New versions</h3>"
+        if orig in order:
+            out += "<p>A judge ranked all %d versions without knowing which one is live. " % len(order)
+            out += ("<b>It put the current screen above every redesign, so keep it</b> and fix the problems in place.</p>"
+                    if order[0] == orig else "The current screen came %s.</p>" % nth(order.index(orig) + 1))
+        shown = [x for x in order if x != orig]
+        shown += sorted(x for x in mine if x not in order and x != orig and studio.shot_exists(rd, x))
+        out += "".join(version(rd, s, mine[x], order.index(x) + 1 if x in order else 0, notes.get(x, {})) for x in shown)
+    else:
+        out += '<div class=one><img src="screens/%s/live.png" alt="%s today"></div>' % (name, esc(name))
+    if f["keep"]:
+        out += "<h3>Do not break</h3>" + listing([esc(k) for k in f["keep"]])
+    return out + "</section>"
+
+
+def read_ranking(rd, name, ready):
+    got = load(rd / "ranking.json").get(name, []) if (rd / "ranking.json").exists() else []
+    if any(not isinstance(r, dict) or not r.get("version") for r in got):
+        die('ranking.json: every entry for %s looks like {"version": "1A", "good": "...", "bad": "..."}' % name)
+    labels = [r["version"] for r in got]
+    if [x for x in labels if x not in ready] or len(set(labels)) != len(labels):
+        die("ranking.json for %s repeats a version or names one that is not ready" % name)
+    return got
 
 
 def cmd_gallery(a):
     rd, cfg = a.run, load(a.run / "run.json")
-    found, builds = read_findings(rd), load(rd / "plan.json")
-    ranking = load(rd / "ranking.json") if (rd / "ranking.json").exists() else {}
+    found, builds, every = read_findings(rd), load(rd / "plan.json"), screens(rd)
     body = ""
-    for s in screens(rd):
+    if len(every) > 1:
+        body = listing(['<a href="#%s">%s</a>: %s' % (s["name"], esc(s["name"]), headline(found[s["name"]])) for s in every])
+    for s in every:
         ready = [b["label"] for b in builds if b["screen"] == s["name"] and studio.shot_exists(rd, b["label"])]
-        order = ranking.get(s["name"]) or []
-        if [x for x in order if x not in ready] or len(set(order)) != len(order):
-            die("ranking.json for %s repeats a mockup or names one that is not ready" % s["name"])
-        body += section(rd, s, found[s["name"]], builds, order + sorted(x for x in ready if x not in order))
-    phone = all(s["w"] < 800 for s in screens(rd))
+        body += section(rd, s, found[s["name"]], builds, read_ranking(rd, s["name"], ready))
+    phone = all(s["w"] < 800 for s in every)
     out = rd / "audit.html"
-    out.write_text(PAGE % {
-        "title": esc(cfg["slug"].replace("-", " ")) + " audit", "body": body, "pair": 820 if phone else 1800,
-        "one": 400 if phone else 900,
-        "intro": "Best mockup first. Click one to open it live. Who made which stays hidden until you pick."})
+    out.write_text(PAGE % {"title": esc(cfg["slug"].replace("-", " ")) + " audit", "body": body,
+                           "wide": 900 if phone else 1500, "one": 400 if phone else 900})
     print(out)
 
 

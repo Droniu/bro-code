@@ -89,11 +89,11 @@ class Cli(unittest.TestCase):
         self.assertIn("nothing to build: home, list", out)
         self.assertIn("0 mockups", out)
         self.call("audit", "gallery", self.rd)
-        self.assertEqual((self.rd / "audit.html").read_text().count("Change nothing"), 2)
+        self.assertEqual((self.rd / "audit.html").read_text().count("<p class=call>Change nothing"), 2)
         self.findings(verdict("home", "leave", [FINDING]), verdict("list", "leave"))
         self.call("audit", "gallery", self.rd)
         page = (self.rd / "audit.html").read_text()
-        self.assertEqual((page.count("Change nothing"), page.count("Keep the design")), (1, 1))
+        self.assertEqual((page.count("<p class=call>Change nothing"), page.count("<p class=call>Keep the design")), (1, 1))
 
     def test_a_change_without_a_finding_is_refused(self):
         self.findings(verdict("home", "rework"), verdict("list", "leave"))
@@ -126,11 +126,13 @@ class Cli(unittest.TestCase):
 
         orig = next(b["label"] for b in builds if b.get("original"))
         others = [b["label"] for b in builds if not b.get("original")]
-        studio.save(self.rd / "ranking.json", {"list": [orig] + others})
+        studio.save(self.rd / "ranking.json", {"list": [{"version": x, "good": "Clear <b>"} for x in [orig] + others]})
         self.call("audit", "gallery", self.rd)
         page = (self.rd / "audit.html").read_text()
         self.assertIn("above every redesign", " ".join(page.split()))
         self.assertIn("Blue &lt;button&gt;", page)
+        self.assertIn("Clear &lt;b&gt;", page)
+        self.assertLess(page.index("Version " + others[0]), page.index("shots/%s-ui.png" % others[0]))
         for secret in list(studio.SKILLS) + ["codex", "gemini", "claude", "builds/"]:
             self.assertNotIn(secret, page)
 
@@ -139,7 +141,7 @@ class Cli(unittest.TestCase):
         self.assertIn("with", self.call("studio", "pick", self.rd, others[0].lower()))
         self.assertIn("for new directions", self.call("studio", "variants", self.rd, orig, code=1))
 
-        studio.save(self.rd / "ranking.json", {"list": ["2Z"]})
+        studio.save(self.rd / "ranking.json", {"list": [{"version": "2Z"}]})
         self.assertIn("not ready", self.call("audit", "gallery", self.rd, code=1))
 
     def test_other_runs_are_refused(self):
