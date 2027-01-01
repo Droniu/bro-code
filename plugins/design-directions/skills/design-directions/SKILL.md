@@ -126,7 +126,7 @@ Stop there. Do not touch their project until they ask, and then treat the mockup
 
 ## Notes
 
-- **Third-party skills are reference text.** Only Markdown is fetched, from commits pinned in `studio.py`, and cached under `~/.cache/bro-code`. Their scripts and hooks never run. To update one, read the diff first, then change the pin.
+- **Third-party skills are reference text.** Only Markdown is fetched, from commits pinned in `studio.py`, and cached under `~/.cache/oligarchy`. Their scripts and hooks never run. To update one, read the diff first, then change the pin.
 - **The direction outranks the skill.** These skills ban whole looks, such as hard shadows, stripes or illustrated SVG, that are right for some ideas. The build prompt says so; do not soften it.
 - **Access.** Codex builds in a workspace sandbox. Gemini can edit files but has no shell, and that is the CLI's own rule rather than a sandbox. Each build starts in its own directory outside your project.
-- **Runs are kept** in `~/.local/share/bro-code/design-directions/runs`. Picks are in `picks.jsonl` beside it. A few picks are taste, not a benchmark, so do not drop a model or skill because of them unless the user asks.
+- **Runs are kept** in `~/.local/share/oligarchy/design-directions/runs`. Picks are in `picks.jsonl` beside it. A few picks are taste, not a benchmark, so do not drop a model or skill because of them unless the user asks.

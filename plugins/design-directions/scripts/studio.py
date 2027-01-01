@@ -58,8 +58,8 @@ REGISTERS = {
     "loud": "the lead piece goes all the way: scale, colour, attitude. The UI still does not",
 }
 
-HOME_DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "bro-code/design-directions"
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bro-code/design-skills"
+HOME_DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "oligarchy/design-directions"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "oligarchy/design-skills"
 PICKS = HOME_DATA / "picks.jsonl"
 
 # Third-party skills, pinned to a commit whose text was reviewed. Only Markdown

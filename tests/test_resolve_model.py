@@ -60,6 +60,7 @@ class ResolveModel(unittest.TestCase):
         (d / "gemini.txt").write_text(GEMINI)
         self.dir = d
         self.env = {**os.environ, "CODEX_HOME": str(d / "codex"), "XDG_CONFIG_HOME": str(d / "xdg")}
+        self.env.pop("OLIGARCHY_MODELS", None)
         self.env.pop("BRO_CODE_MODELS", None)
 
     def tearDown(self):
@@ -120,10 +121,28 @@ class ResolveModel(unittest.TestCase):
         self.assertEqual((out["model"], out["source"]), ("gpt-9.10-sol", "argument"))
 
     def test_config_from_xdg(self):
-        (self.dir / "xdg" / "bro-code").mkdir(parents=True)
-        (self.dir / "xdg" / "bro-code" / "models.json").write_text('{"codex": "astra"}')
+        self.write_xdg("oligarchy", "astra")
         _, out, _ = self.run_script("--provider", "codex")
         self.assertEqual(out["model"], "gpt-9.3-astra")
+
+    def write_xdg(self, name, model):
+        path = self.dir / "xdg" / name / "models.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"codex": model}))
+        return path
+
+    def test_legacy_config_names(self):
+        def model():
+            return self.run_script("--provider", "codex")[1]["model"]
+
+        legacy = self.write_xdg("bro-code", "gpt-9.2-astra")
+        self.assertEqual(model(), "gpt-9.2-astra")  # old path, no new file yet
+        new = self.write_xdg("oligarchy", "gpt-9.2-sol")
+        self.assertEqual(model(), "gpt-9.2-sol")  # new path wins once it exists
+        self.env["BRO_CODE_MODELS"] = str(legacy)
+        self.assertEqual(model(), "gpt-9.2-astra")  # old env var beats default paths
+        self.env["OLIGARCHY_MODELS"] = str(new)
+        self.assertEqual(model(), "gpt-9.2-sol")  # new env var beats old
 
     def test_bad_config(self):
         for cfg in ({"openai": "x"}, {"codex": {"model": "sol", "effort": "insane"}}, {"codex": {"modle": "sol"}}):

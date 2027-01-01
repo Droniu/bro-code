@@ -140,7 +140,7 @@ class Cli(unittest.TestCase):
         self.env = dict(os.environ, XDG_DATA_HOME=str(self.tmp / "data"), XDG_CACHE_HOME=str(self.tmp / "cache"))
         for name, s in studio.SKILLS.items():  # pre-filled cache, so nothing is fetched
             for f in s["read"]:
-                p = self.tmp / "cache/bro-code/design-skills" / ("%s-%s" % (name, s["sha"][:12])) / f
+                p = self.tmp / "cache/oligarchy/design-skills" / ("%s-%s" % (name, s["sha"][:12])) / f
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("# " + name)
         self.run_dir = self.tmp / "run"
