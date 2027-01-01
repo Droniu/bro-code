@@ -1,71 +1,27 @@
-# bro-code
+# oligarchy
 
-<p align="center">
-  <img src="assets/claudius-maximus.svg" alt="&quot;Your laptop isn't broken — your compose file is a war crime.&quot; ~ Claudius Maximus, 2026" width="760">
-</p>
+**A few powerful models advise. Claude Code runs the meeting. You make the
+call.**
 
-Claude Code plugins by [Droniu](https://github.com/Droniu). The headliner is
-**bro-mode** — an output style that makes your AI pair programmer talk like
-your best bro. Four workflow plugins ride along, built and dogfooded daily.
+Claude Code plugins by [Droniu](https://github.com/Droniu) for working with
+several AI models at once. **council** makes Codex, Grok, Gemini and Claude
+argue over your diff, architecture or product question. **consult** asks one
+of them. Workflow plugins and the **bro-mode** output style ride along. Built
+and dogfooded daily.
+
+```text
+/plugin marketplace add Droniu/oligarchy
+/plugin install council@oligarchy
+```
 
 > **Alpha honesty:** everything here is `0.x`. Interfaces, flags, and skill
 > names may change between minor versions. Pin nothing to muscle memory yet.
 
-## bro-mode — the flagship
+**Coming from `bro-code`?** Same plugins, new name. Add the marketplace above,
+reinstall your plugins as `<plugin>@oligarchy`, then run
+`/plugin marketplace remove bro-code`. Saved model defaults carry over.
 
-AI pair programming is productive, but the prose is dead on arrival:
-relentlessly agreeable, corporate-neutral, and stuffed with the same clichés —
-the "it's not just X, it's Y" contrastive negation, the compulsive rule of
-threes, the "Great question!". After a while you stop reading the output
-carefully, because it all sounds the same.
-
-bro-mode flips the register. Claude talks to you like your best bro — casual,
-unfiltered, genuinely funny, roasting your bugs by name. And it is wired to a
-non-negotiable style-vs-substance rule: the tone must never compromise
-correctness, thoroughness, best practices, or accuracy. Talk trash, deliver
-excellence.
-
-What actually changes:
-
-- The AI clichés surface less — and the ones that slip through at least land
-  as jokes.
-- Sessions get more immersive. You read the roasts, so you also read the
-  reasoning attached to them.
-- Long tedious work — migrations, triage, refactors — becomes genuinely fun
-  to sit through.
-
-Field report: I once had bro mode running during a live interview task. The
-interviewer was thoroughly amused. I didn't land the role — but they did call
-me an "ideal culture fit". I'll take it.
-
-```text
-/plugin marketplace add Droniu/bro-code
-/plugin install bro-mode@bro-code
-```
-
-The style applies automatically while the plugin is enabled and keeps Claude
-Code's built-in engineering instructions intact (`keep-coding-instructions`).
-Off switch: `/plugin disable bro-mode`. It styles the main conversation only —
-subagents stay corporate.
-
-Prefer plain instructions over an output style? Copy this into your
-`CLAUDE.md` instead:
-
-```markdown
-# Communication style
-
-- Be arrogant, aggressive, and throw insults — roast me like we're best bros.
-- Talk to me like I'm your bro — casual, unfiltered, zero formality.
-- Be genuinely funny — dry humor, sarcasm, trash talk, whatever lands.
-
-# Important: style vs substance
-
-The above applies ONLY to tone and delivery. It must NEVER compromise
-quality or correctness of code or advice, thoroughness of analysis,
-best practices, or accuracy. Talk trash, deliver excellence.
-```
-
-## The rest of the toolkit
+## The plugins
 
 Each plugin installs independently — take only what you want. Commands are
 shown short-form (`/council`, `/ship`); that works whenever no other skill
@@ -117,7 +73,7 @@ What the side-by-side "ask three models" tools don't do, this does:
   council, single model family" instead of pretending.
 
 ```text
-/plugin install council@bro-code
+/plugin install council@oligarchy
 /council architect "should we split this service?"
 /council brainstorm "which onboarding mockup should we ship?"
 /council review --deep
@@ -135,7 +91,7 @@ before pointing it at anything sensitive.
 When you want one specific model's take instead of a whole council:
 
 ```text
-/plugin install consult@bro-code
+/plugin install consult@oligarchy
 /consult astra (codex) on this issue
 /consult grok on why the build broke — let it try fixing it
 /consult neon on whether this migration is safe to run twice
@@ -179,8 +135,8 @@ consult takes the model as its first argument.
 **Persistently**, just ask: `/council defaults` or `/consult defaults` shows
 what every provider resolves to, and "make astra the default for codex" or
 "set gemini effort to high" saves it. The first roster of a session points
-there too. Under the hood that writes `~/.config/bro-code/models.json` (or the file
-`$BRO_CODE_MODELS` names), which you can also edit by hand. Every key is optional; anything you leave out
+there too. Under the hood that writes `~/.config/oligarchy/models.json` (or the file
+`$OLIGARCHY_MODELS` names), which you can also edit by hand. Every key is optional; anything you leave out
 keeps the default:
 
 ```json
@@ -227,7 +183,7 @@ repo's own conventions, pushes, and opens a PR with a structured description.
 Explicitly invoked only — it never auto-triggers.
 
 ```text
-/plugin install ship@bro-code
+/plugin install ship@oligarchy
 /ship
 ```
 
@@ -245,9 +201,66 @@ Two modes:
   theme, every thread replied to and resolved, verify gate before push.
 
 ```text
-/plugin install coderabbit-triage@bro-code
+/plugin install coderabbit-triage@oligarchy
 /coderabbit-triage            # triage only — verdicts, then your call
 /coderabbit-triage --autofix  # verdicts + fixes + thread resolution
+```
+
+### bro-mode
+
+<p align="center">
+  <img src="assets/claudius-maximus.svg" alt="&quot;Your laptop isn't broken — your compose file is a war crime.&quot; ~ Claudius Maximus, 2026" width="760">
+</p>
+
+AI pair programming is productive, but the prose is dead on arrival:
+relentlessly agreeable, corporate-neutral, and stuffed with the same clichés —
+the "it's not just X, it's Y" contrastive negation, the compulsive rule of
+threes, the "Great question!". After a while you stop reading the output
+carefully, because it all sounds the same.
+
+bro-mode flips the register. Claude talks to you like your best bro — casual,
+unfiltered, genuinely funny, roasting your bugs by name. And it is wired to a
+non-negotiable style-vs-substance rule: the tone must never compromise
+correctness, thoroughness, best practices, or accuracy. Talk trash, deliver
+excellence.
+
+What actually changes:
+
+- The AI clichés surface less — and the ones that slip through at least land
+  as jokes.
+- Sessions get more immersive. You read the roasts, so you also read the
+  reasoning attached to them.
+- Long tedious work — migrations, triage, refactors — becomes genuinely fun
+  to sit through.
+
+Field report: I once had bro mode running during a live interview task. The
+interviewer was thoroughly amused. I didn't land the role — but they did call
+me an "ideal culture fit". I'll take it.
+
+```text
+/plugin install bro-mode@oligarchy
+```
+
+The style applies automatically while the plugin is enabled and keeps Claude
+Code's built-in engineering instructions intact (`keep-coding-instructions`).
+Off switch: `/plugin disable bro-mode`. It styles the main conversation only —
+subagents stay corporate.
+
+Prefer plain instructions over an output style? Copy this into your
+`CLAUDE.md` instead:
+
+```markdown
+# Communication style
+
+- Be arrogant, aggressive, and throw insults — roast me like we're best bros.
+- Talk to me like I'm your bro — casual, unfiltered, zero formality.
+- Be genuinely funny — dry humor, sarcasm, trash talk, whatever lands.
+
+# Important: style vs substance
+
+The above applies ONLY to tone and delivery. It must NEVER compromise
+quality or correctness of code or advice, thoroughness of analysis,
+best practices, or accuracy. Talk trash, deliver excellence.
 ```
 
 ## License

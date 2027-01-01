@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "bro-code",
-  "description": "droniu's Claude Code toolkit — the bro persona for your pair programmer, plus a multi-model council, single-model consults, end-to-end ship workflow, and CodeRabbit triage",
+  "name": "oligarchy",
+  "description": "Multi-model orchestration for Claude Code — a council of rival models, single-model consults, an end-to-end ship workflow, CodeRabbit triage, and a bro persona for your pair programmer",
   "owner": {
     "name": "Droniu",
     "email": "droniu@droniu.dev"

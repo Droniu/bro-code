@@ -209,11 +209,14 @@ def infer_provider(selector: str, catalogs: dict) -> str:
 def config_path(explicit: str | None) -> Path:
     if explicit:
         return Path(explicit).expanduser()
-    env = os.environ.get("BRO_CODE_MODELS")
+    # BRO_CODE_MODELS and bro-code/ are the names from before the rename.
+    env = os.environ.get("OLIGARCHY_MODELS") or os.environ.get("BRO_CODE_MODELS")
     if env:
         return Path(env).expanduser()
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "bro-code" / "models.json"
+    path = base / "oligarchy" / "models.json"
+    legacy = base / "bro-code" / "models.json"
+    return legacy if legacy.is_file() and not path.exists() else path
 
 
 def load_raw(path: Path) -> dict:
@@ -343,7 +346,7 @@ def main() -> int:
     ap.add_argument("--provider", choices=PROVIDERS)
     ap.add_argument("--all", action="store_true", help="resolve the default for every provider with a catalog")
     ap.add_argument("--catalog", action="append", default=[], metavar="PROVIDER=FILE")
-    ap.add_argument("--config", help="config file (default: $BRO_CODE_MODELS, else $XDG_CONFIG_HOME/bro-code/models.json)")
+    ap.add_argument("--config", help="config file (default: $OLIGARCHY_MODELS, else $XDG_CONFIG_HOME/oligarchy/models.json; the old bro-code names still work)")
     ap.add_argument("--show", action="store_true", help="effective default per provider and the config file in use")
     ap.add_argument("--set", action="append", default=[], metavar="PROVIDER[.effort]=VALUE", help="save a default")
     ap.add_argument("--unset", action="append", default=[], metavar="PROVIDER[.effort]", help="remove a saved default")
