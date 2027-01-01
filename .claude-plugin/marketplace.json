@@ -18,6 +18,11 @@
       "source": "./plugins/consult"
     },
     {
+      "name": "design-directions",
+      "description": "Bold visual directions for a new screen: Claude, Codex and Gemini pitch ideas from real-world references and build them as mockups with competing design skills, then you pick from a blind gallery",
+      "source": "./plugins/design-directions"
+    },
+    {
       "name": "ship",
       "description": "Ship current work end-to-end: branch off the correct base, run the project's verify gate, commit per repo conventions, push, open a PR",
       "source": "./plugins/ship"

@@ -4,6 +4,22 @@ All notable changes to the bro-code plugins are documented here, one section
 per plugin, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
+## design-directions
+
+### 0.1.0 — 2027-01-01
+
+#### Added
+
+- `/design-directions` for new screens. Claude, Codex and Gemini each pitch
+  six ideas drawn from real things the audience knows, then build them as
+  HTML mockups: 3 models × 3 design skills × 2 ideas. `--quick` makes 6.
+- A blind gallery. A judge that sees only screenshots picks the top six, the
+  rest stay one click away, and who made what is hidden until you pick. The
+  pick is recorded, and `/design-directions stats` shows your taste so far.
+- Three variants of the winner: recomposed, louder, calmer.
+- frontend-design, Impeccable and unslop are fetched as Markdown from pinned
+  commits. None of their scripts or hooks run.
+
 ## council
 
 ### 0.5.1 — 2026-12-20

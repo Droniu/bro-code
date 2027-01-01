@@ -6,7 +6,7 @@
 
 Claude Code plugins by [Droniu](https://github.com/Droniu). The headliner is
 **bro-mode** — an output style that makes your AI pair programmer talk like
-your best bro. Four workflow plugins ride along, built and dogfooded daily.
+your best bro. Five workflow plugins ride along, built and dogfooded daily.
 
 > **Alpha honesty:** everything here is `0.x`. Interfaces, flags, and skill
 > names may change between minor versions. Pin nothing to muscle memory yet.
@@ -156,6 +156,38 @@ change files; its brief says not to unless you asked ("let it try fixing
 it"), and anything it changes in the working tree is reported back.
 Follow-ups resume the same consultant session. Same data-exposure rule as
 council: Codex, Grok, and Gemini send what they read to their providers.
+
+### design-directions — eighteen mockups, one pick
+
+For a new screen that should not look like every other app. Claude, Codex and
+Gemini each pitch ideas taken from real things your audience knows by heart,
+then build them as HTML mockups, each guided by one design skill. Skills
+compete instead of being blended into the average.
+
+```text
+/plugin install design-directions@bro-code
+/design-directions a phone app for identifying mushrooms
+/design-directions a landing page for a bike repair shop --quick
+/design-directions stats
+```
+
+- **Ideas before pixels** — duplicates and default looks are replaced before
+  anything is built.
+- **Blind pick** — a judge that sees only screenshots sorts the gallery, and
+  the model and skill behind each mockup stay hidden until you choose.
+- **Learns your taste** — every pick is recorded, so `stats` shows which
+  models and skills you actually like.
+
+The default run makes 18 mockups, six per model, and can take a real bite out
+of your subscription limits. `--quick` makes 6. Interrupted runs resume. It
+needs Python 3, git, and Chrome, Chromium or Edge; Codex and Gemini are
+optional. Your brief is sent to OpenAI and Google when they run.
+
+The design skills are [frontend-design](https://github.com/anthropics/skills/tree/main/skills/frontend-design)
+by Anthropic, [Impeccable](https://github.com/pbakaus/impeccable) by Paul
+Bakaus, and [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky.
+They are fetched as plain Markdown from pinned commits, and none of their
+scripts run.
 
 ### Models, effort, and billing (council and consult)
 

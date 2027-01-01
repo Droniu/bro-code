@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Resolve a model selector to a concrete slug for council / consult.
 
-Shared by the council and consult plugins; the two copies must stay
+Shared by the council, consult and design-directions plugins; the copies must stay
 byte-identical (CI checks this). Standard library only.
 
 Selectors
