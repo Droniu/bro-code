@@ -6,6 +6,25 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## design-directions
 
+### 0.2.0 — 2027-01-01
+
+#### Added
+
+- `/design-directions audit` for screens that already exist. Claude, Codex and
+  Gemini each give every screen a verdict (leave, polish or rework) with
+  findings that must name what the problem costs a real user.
+- "Change nothing" is a full answer: it is the default verdict, needs no
+  mockups, and a change without a single finding behind it is refused.
+- Mockups with improvements at three levels (polish, restructure, stretch),
+  built on a static copy of the live page and shown side by side with it.
+- The current screen is ranked blind among its own redesigns.
+- Pages behind a login, through a browser profile used only for this.
+
+#### Fixed
+
+- Gemini was dropped from a run when it answered the start-up test with a plan
+  document instead of a plain reply.
+
 ### 0.1.0 — 2027-01-01
 
 #### Added

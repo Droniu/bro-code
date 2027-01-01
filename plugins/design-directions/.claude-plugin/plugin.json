@@ -1,7 +1,7 @@
 {
   "name": "design-directions",
-  "version": "0.1.0",
-  "description": "Visual directions for a new product: Claude, Codex and Gemini pitch ideas from real-world references and build each as a bold lead piece plus a calm UI with competing design skills, then you pick from a blind gallery",
+  "version": "0.2.0",
+  "description": "Design directions and audits by several models: Claude, Codex and Gemini pitch and build competing looks for a new product, or judge existing screens and mock up improvements, and you pick blind",
   "author": {
     "name": "Droniu",
     "email": "droniu@droniu.dev"

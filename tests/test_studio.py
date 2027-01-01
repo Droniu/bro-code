@@ -66,7 +66,9 @@ class Registers(unittest.TestCase):
 class CheckBuild(unittest.TestCase):
     def test_needs_both_pieces_and_notes_missing_images(self):
         with tempfile.TemporaryDirectory() as tmp:
-            d = Path(tmp)
+            d = Path(tmp) / "builds/x"
+            d.mkdir(parents=True)
+            studio.save(Path(tmp) / "run.json", {})
             (d / "lead.html").write_text(PAGE.replace("<body>", '<body><img src="assets/a%20b.jpg"><img src="assets/c.jpg">'))
             self.assertIn("ui.html", studio.check_build(d)[0])
             (d / "ui.html").write_text(PAGE)
@@ -139,7 +141,7 @@ class Cli(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.env = dict(os.environ, XDG_DATA_HOME=str(self.tmp / "data"), XDG_CACHE_HOME=str(self.tmp / "cache"))
         for name, s in studio.SKILLS.items():  # pre-filled cache, so nothing is fetched
-            for f in s["read"]:
+            for f in s["read"] + s["review"]:
                 p = self.tmp / "cache/oligarchy/design-skills" / ("%s-%s" % (name, s["sha"][:12])) / f
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("# " + name)

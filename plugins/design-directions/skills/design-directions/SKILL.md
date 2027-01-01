@@ -1,7 +1,7 @@
 ---
 name: design-directions
-description: Explore bold visual directions for a new screen, app or site. Claude, Codex and Gemini each pitch ideas drawn from real-world references and build each as a bold lead piece (hero, campaign) plus a calm UI screen, using competing design skills (frontend-design, Impeccable, unslop), and the user picks from a blind gallery. Use when the user types /design-directions, or asks for several design directions, a mockup fan-out, a distinctive look for something new, or a design that does not look AI-generated. Not for auditing or adjusting an existing design, and not for a single quick mockup.
-argument-hint: "<what to design> [--quick] [--only claude,codex,gemini] | stats"
+description: Explore bold visual directions for a new screen, app or site, or audit screens that already exist. Claude, Codex and Gemini each pitch ideas drawn from real-world references and build each as a bold lead piece (hero, campaign) plus a calm UI screen, using competing design skills (frontend-design, Impeccable, unslop), and the user picks from a blind gallery. An audit gives every screen a verdict (leave, polish, rework), verified findings and before/after mockups, and may conclude that nothing should change. Use when the user types /design-directions, or asks for several design directions, a mockup fan-out, a distinctive look for something new, or a design that does not look AI-generated, or asks to audit, critique or improve the design of an existing screen, page or app. Not for a single quick mockup or for reviewing code.
+argument-hint: "<what to design> [--quick] [--only claude,codex,gemini] | audit <screens> | stats"
 ---
 
 # Design directions
@@ -14,10 +14,11 @@ Skills compete here, they never blend: every direction has one idea, one design 
 /design-directions <what to design>           18 directions: 3 models × 3 skills × 2 ideas
 /design-directions <what> --quick             6 directions, each model and skill twice
 /design-directions <what> --only claude       fewer models, 6 directions each (2 with --quick)
+/design-directions audit <screens or URL>      verdicts, findings and before/after mockups
 /design-directions stats                      which models and skills the user keeps picking
 ```
 
-This version covers new designs. Asked to evolve or audit an existing one, say that it is not built yet and offer to do it without this skill.
+**For an audit, read [audit.md](audit.md) and follow it instead of the steps below.** It also fits "make this screen better". Giving an existing product a whole new visual direction is not built yet: say so, and offer an audit or a new round with the current look described in the brief.
 
 All repeatable work goes through one script. `$STUDIO` below is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/studio.py"` and `$RUN` is the run directory `init` prints. Shell state does not survive between Bash calls, so write both out every time. Run `ideas` and `build` with `run_in_background`; they outlast a foreground call. Every step can be rerun and keeps finished work.
 

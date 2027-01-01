@@ -47,6 +47,7 @@ CALL_TIMEOUT = 25 * 60
 EFFORT = "high"
 MIN_BYTES = 1500
 PIECES = ("lead", "ui")  # every direction is a bold lead piece plus a calm working screen
+# An audit run (audit.py) has one piece per mockup and lists it in run.json.
 # How loud a direction is as a whole. Dealt out in code, because models asked to
 # "include a quiet one" all come back loud.
 REGISTERS = {
@@ -71,6 +72,7 @@ SKILLS = {
         "sha": "719bc4d770751e89b8937629f83a2f87bcdef070",
         "path": "skills/frontend-design",
         "read": ["SKILL.md"],
+        "review": ["SKILL.md"],
         "skip": "the steps that confirm the subject or the plan with the client",
     },
     "impeccable": {
@@ -79,6 +81,8 @@ SKILLS = {
         "path": ".agents/skills/impeccable",
         "read": ["SKILL.md", "reference/craft-floor.md", "reference/mode-persuade.md",
                  "reference/mode-operate.md", "reference/bolder.md", "reference/typeset.md"],
+        "review": ["reference/critique-rubric.md", "reference/craft-floor.md", "reference/mode-operate.md",
+                   "reference/mode-persuade.md"],
         "note": "mode-persuade.md is for lead.html and mode-operate.md is for ui.html",
         "skip": "Setup, Commands, every `impeccable` script, concept-seed, the decision page, "
                 "PRODUCT.md, DESIGN.md and image generation",
@@ -88,6 +92,7 @@ SKILLS = {
         "sha": "86c7e48a902b3ebab404a79489efdf16ae068773",
         "path": "skills/unslop",
         "read": ["SKILL.md", "references/signs.md", "references/tokens.md", "references/visuals.md"],
+        "review": ["SKILL.md", "references/signs.md"],
         "skip": "the audit of an existing screen, the stop for approval, snapshots, image "
                 "generation and the story video. Apply its passes to the screen you are making",
     },
@@ -116,6 +121,9 @@ IDEA_SCHEMA = {
         "properties": {k: {"type": "string", "description": v} for k, v in IDEA_FIELDS.items()},
     }}},
 }
+
+SMOKE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["ok"],
+                "properties": {"ok": {"type": "string"}}}
 
 IDEAS_PROMPT = """You are pitching visual directions for a product. Text only: no code, no files.
 
@@ -343,6 +351,12 @@ def resolve_models(wanted):
         die("model resolver failed: %s" % err.strip())
 
 
+def add_run_args(c):
+    c.add_argument("slug")
+    c.add_argument("--viewport", required=True, metavar="WxH")
+    c.add_argument("--only", help="comma-separated: claude,codex,gemini")
+
+
 def pick_effort(entry):
     efforts = entry.get("efforts")
     want = entry.get("effort") or EFFORT
@@ -351,12 +365,13 @@ def pick_effort(entry):
     return want if want in efforts else (efforts[-1] if efforts else None)
 
 
-def cmd_init(a):
+def start_run(a, **extra):
+    """Check the roster and create a run directory; `extra` goes into run.json."""
     wanted = [p.strip() for p in a.only.split(",")] if a.only else PROVIDERS
     bad = [p for p in wanted if p not in PROVIDERS]
     if bad:
         die("unknown model provider %s (choose from %s)" % (", ".join(bad), ", ".join(PROVIDERS)))
-    for size in (a.viewport, a.lead):
+    for size in [a.viewport] + ([a.lead] if "lead" in a else []):
         if not re.fullmatch(r"\d{3,4}x\d{3,4}", size):
             die("sizes look like 390x844 or 1440x900 (got %r)" % size)
     models, roster, dropped = resolve_models(wanted), {}, {}
@@ -374,8 +389,11 @@ def cmd_init(a):
         if p in bins:
             with tempfile.TemporaryDirectory() as tmp:
                 low = (entry.get("efforts") or [None])[0]
-                answer, err = ask(p, seat["model"], low, "Reply with exactly: OK", tmp, timeout=90)
-            if err or "OK" not in answer:
+                # With a schema, like the real calls: in plan mode a plain question can
+                # make gemini write a plan document instead of answering.
+                answer, err = ask(p, seat["model"], low, 'Answer with this JSON: {"ok": "yes"}', tmp, timeout=90,
+                                  schema=SMOKE_SCHEMA)
+            if err or '"ok"' not in answer:
                 return p, None, err or "smoke test answered %r" % answer[:80]
         return p, seat, None
 
@@ -390,18 +408,23 @@ def cmd_init(a):
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     slug = re.sub(r"[^a-z0-9]+", "-", a.slug.lower()).strip("-") or "run"
     rd = HOME_DATA / "runs" / ("%s-%s" % (slug, stamp))
-    (rd / "ideas").mkdir(parents=True)
+    rd.mkdir(parents=True)
     w, h = map(int, a.viewport.split("x"))
-    lw, lh = map(int, a.lead.split("x"))
-    per = PER_PROVIDER["quick" if a.quick else "full"]
-    save(rd / "run.json", {"slug": slug, "w": w, "h": h, "lead_w": lw, "lead_h": lh, "per_provider": per,
-                           "roster": roster, "dropped": dropped})
+    save(rd / "run.json", dict({"slug": slug, "w": w, "h": h, "roster": roster, "dropped": dropped}, **extra))
     print("run: %s" % rd)
     for p, s in roster.items():
-        print("  %s %s @%s: %d directions" % (p, s["model"] or "CLI default", s["effort"] or "n/a", per))
+        print("  %s %s @%s" % (p, s["model"] or "CLI default", s["effort"] or "n/a"))
     for p, why in dropped.items():
         print("  not running: %s (%s)" % (p, why))
-    print("next: write %s/brief.md, then `ideas`" % rd)
+    return rd
+
+
+def cmd_init(a):
+    lw, lh = a.lead.split("x") if re.fullmatch(r"\d+x\d+", a.lead) else (0, 0)
+    per = PER_PROVIDER["quick" if a.quick else "full"]
+    rd = start_run(a, per_provider=per, lead_w=int(lw), lead_h=int(lh))
+    (rd / "ideas").mkdir()
+    print("%d directions per model\nnext: write %s/brief.md, then `ideas`" % (per, rd))
 
 
 # --- ideas ----------------------------------------------------------------
@@ -524,7 +547,8 @@ def fetch_skill(name):
     """Fetch the pinned Markdown once; return the directory holding it."""
     s = SKILLS[name]
     dest = CACHE / ("%s-%s" % (name, s["sha"][:12]))
-    if not all((dest / f).exists() for f in s["read"]):
+    files = sorted(set(s["read"] + s["review"]))
+    if not all((dest / f).exists() for f in files):
         with tempfile.TemporaryDirectory() as tmp:
             git = ["git", "-C", tmp]
             steps = [git + ["init", "-q"],
@@ -534,13 +558,13 @@ def fetch_skill(name):
                 subprocess.run(c, check=True, capture_output=True)
             (Path(tmp) / ".git/info").mkdir(exist_ok=True)
             (Path(tmp) / ".git/info/sparse-checkout").write_text(
-                "".join("/%s/%s\n" % (s["path"], f) for f in s["read"]))
+                "".join("/%s/%s\n" % (s["path"], f) for f in files))
             for c in (["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", s["sha"]],
                       ["checkout", "-q", "FETCH_HEAD"]):
                 r = subprocess.run(git + c, capture_output=True, text=True)
                 if r.returncode:
                     die("could not fetch %s: %s" % (name, r.stderr.strip()[-300:]))
-            for f in s["read"]:
+            for f in files:
                 (dest / f).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(Path(tmp) / s["path"] / f, dest / f)
     return dest
@@ -555,13 +579,16 @@ def assign(roster, per, skills):
             for off, p in enumerate(roster) for n in range(per)]
 
 
+def copy_skill(name, files, dest):
+    src = fetch_skill(name)
+    for f in files:
+        (dest / "skill" / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src / f, dest / "skill" / f)
+
+
 def write_build(rd, cfg, b, idea, extra=""):
-    d = rd / "builds" / b["id"]
-    (d / "skill").mkdir(parents=True, exist_ok=True)
-    src, s = fetch_skill(b["skill"]), SKILLS[b["skill"]]
-    for f in s["read"]:
-        (d / "skill" / f).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src / f, d / "skill" / f)
+    d, s = rd / "builds" / b["id"], SKILLS[b["skill"]]
+    copy_skill(b["skill"], s["read"], d)
     if (rd / "assets").is_dir():
         shutil.copytree(rd / "assets", d / "assets", dirs_exist_ok=True)
     (d / "prompt.md").write_text(BUILD_PROMPT.format(
@@ -613,10 +640,18 @@ def check_html(path):
     return None, (["refers to " + ", ".join(outside)] if outside else [])
 
 
+def pieces_of(rd):
+    return load(rd / "run.json").get("pieces") or PIECES
+
+
 def check_build(d):
-    """check_html for both pieces, plus images that do not exist."""
+    """check_html for every piece of a mockup in <run>/builds/<id>, plus images that do not exist."""
     warnings = []
-    for piece in PIECES:
+    # A redesign starts as a copy of the live page, so the file alone proves
+    # nothing: the builder writes changes.md when it is done.
+    if (d / "now.png").exists() and not (d / "changes.md").exists():
+        return "not finished (no changes.md)", []
+    for piece in pieces_of(d.parent.parent):
         f = d / (piece + ".html")
         problem, warn = check_html(f)
         if problem:
@@ -689,6 +724,22 @@ def find_chrome():
     die("no Chrome, Chromium or Edge found; set CHROME_PATH")
 
 
+def screenshot(chrome, page, shot, w, h):
+    """Save what a w x h window shows of an HTML file. True if it worked."""
+    shot.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        # Chrome clamps narrow windows, so a phone viewport goes in a frame.
+        frame = Path(tmp) / "frame.html"
+        frame.write_text('<!doctype html><body style="margin:0"><iframe src="%s" style="border:0;'
+                         'display:block;width:%dpx;height:%dpx"></iframe>' % (page.resolve().as_uri(), w, h))
+        run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+             "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (w, h),
+             "--force-device-scale-factor=%d" % (2 if w < 800 else 1),
+             "--force-prefers-reduced-motion", "--virtual-time-budget=6000", "--screenshot=%s" % shot.resolve(), frame.as_uri()],
+            tmp, timeout=60, until=lambda: png_done(shot))
+    return png_done(shot)
+
+
 def cmd_shoot(a):
     rd, cfg, chrome = a.run, load(a.run / "run.json"), find_chrome()
     builds = load(rd / "plan.json")
@@ -701,30 +752,28 @@ def cmd_shoot(a):
             return name, "not built"
         # A copy under the blind label, so no path gives the maker away.
         page = rd / "mockups" / b["label"] / (piece + ".html")
-        shot = rd / "shots" / (name + ".png")
-        shot.unlink(missing_ok=True)
-        w, h = (cfg["w"], cfg["h"]) if piece == "ui" else (cfg["lead_w"], cfg["lead_h"])
-        with tempfile.TemporaryDirectory() as tmp:
-            # Chrome clamps narrow windows, so a phone viewport goes in a frame.
-            frame = Path(tmp) / "frame.html"
-            frame.write_text('<!doctype html><body style="margin:0"><iframe src="%s" style="border:0;'
-                             'display:block;width:%dpx;height:%dpx"></iframe>' % (page.as_uri(), w, h))
-            run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-                 "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (w, h),
-                 "--force-device-scale-factor=%d" % (2 if w < 800 else 1),
-                 "--virtual-time-budget=6000", "--screenshot=%s" % shot, frame.as_uri()], tmp, timeout=60, until=lambda: png_done(shot))
-        return name, None if png_done(shot) else "screenshot failed"
+        w, h = (b.get("w", cfg["w"]), b.get("h", cfg["h"])) if piece == "ui" else (cfg["lead_w"], cfg["lead_h"])
+        if not screenshot(chrome, page, rd / "shots" / (name + ".png"), w, h):
+            return name, "screenshot failed"
+        if b.get("full"):  # an audited page that is longer than the window
+            full = rd / "shots" / (b["label"] + "-full.png")
+            full.unlink(missing_ok=True)
+            run(["node", str(HERE / "capture.mjs"), page.as_uri(), str(full), "--full", "--wait", "500",
+                 "--viewport", "%dx%d" % (w, h)], rd, timeout=70)
+            if not png_done(full):
+                return name, "no picture of the whole page"
+        return name, None
 
     for b in builds:  # both pieces first: a lead piece may embed its UI
         src, page = rd / "builds" / b["id"], rd / "mockups" / b["label"]
         if not check_build(src)[0]:
             page.mkdir(parents=True, exist_ok=True)
-            for piece in PIECES:
+            for piece in pieces_of(rd):
                 shutil.copyfile(src / (piece + ".html"), page / (piece + ".html"))
             if (src / "assets").is_dir():
                 shutil.copytree(src / "assets", page / "assets", dirs_exist_ok=True)
     with cf.ThreadPoolExecutor(3) as pool:
-        results = sorted(pool.map(go, [(b, piece) for b in builds for piece in PIECES]))
+        results = sorted(pool.map(go, [(b, piece) for b in builds for piece in pieces_of(rd)]))
     for label, err in results:
         print("%s %s" % (label, err or "ok"))
     sys.exit(1 if any(e for _, e in results) else 0)
@@ -743,7 +792,7 @@ button{margin:40px 0 24px;padding:12px 18px;font:inherit;border:1px solid #19191
 
 
 def shot_exists(rd, label):
-    return all((rd / "shots" / ("%s-%s.png" % (label, piece))).exists() for piece in PIECES)
+    return all((rd / "shots" / ("%s-%s.png" % (label, piece))).exists() for piece in pieces_of(rd))
 
 
 def figure(b, cfg):
@@ -798,21 +847,27 @@ def cmd_pick(a):
     if check_build(a.run / "builds" / b["id"])[0]:
         die("mockup %s was never built" % b["label"])
     if b["round"] == 1:  # variants share one maker, so they say nothing about pairings
-        seen = [x for x in builds if x["round"] == 1 and shot_exists(a.run, x["label"])]
+        seen = [x for x in builds if x["round"] == 1 and x.get("screen") == b.get("screen") and shot_exists(a.run, x["label"])]
         PICKS.parent.mkdir(parents=True, exist_ok=True)
         old = [json.loads(x) for x in PICKS.read_text().splitlines()] if PICKS.exists() else []
-        old = [x for x in old if x["run"] != a.run.name]  # changing your mind replaces the pick
-        old.append({"run": a.run.name, "date": datetime.date.today().isoformat(),
+        name = a.run.name + ("/" + b["screen"] if "screen" in b else "")
+        old = [x for x in old if x["run"] != name]  # changing your mind replaces the pick
+        old.append({"run": name, "date": datetime.date.today().isoformat(),
                     "picked": [b["provider"], b["skill"], b["register"]],
                     "offered": [[x["provider"], x["skill"], x["register"]] for x in seen]})
         PICKS.write_text("".join(json.dumps(x) + "\n" for x in old))
+    if b.get("original"):
+        print("%s is the screen as it is now: keep it" % b["label"])
+        return
     print("%s is %s (%s) with %s" % (b["label"], b["idea"]["name"],
                                      cfg["roster"][b["provider"]]["model"] or b["provider"], b["skill"]))
-    print("files: %s/builds/%s/{lead,ui}.html" % (a.run, b["id"]))
+    print("files: %s" % " ".join(str(a.run / "builds" / b["id"] / (x + ".html")) for x in pieces_of(a.run)))
 
 
 def cmd_variants(a):
     rd, cfg, builds = a.run, load(a.run / "run.json"), load(a.run / "plan.json")
+    if cfg.get("kind") == "audit":
+        die("variants are for new directions; for an audit, edit the picked mockup")
     parent = by_label(builds, a.label)
     if any(b.get("parent") == parent["label"] for b in builds):
         die("%s already has variants" % parent["label"])
@@ -867,11 +922,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("init")
-    c.add_argument("slug")
-    c.add_argument("--viewport", required=True, metavar="WxH")
+    add_run_args(c)
     c.add_argument("--lead", default="1440x900", metavar="WxH", help="size of the lead piece")
     c.add_argument("--quick", action="store_true", help="2 directions per model instead of 6")
-    c.add_argument("--only", help="comma-separated: claude,codex,gemini")
     c.set_defaults(fn=cmd_init)
     for name, fn in (("ideas", cmd_ideas), ("plan", cmd_plan), ("build", cmd_build), ("status", cmd_status),
                      ("shoot", cmd_shoot), ("gallery", cmd_gallery), ("pick", cmd_pick), ("variants", cmd_variants)):

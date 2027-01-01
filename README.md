@@ -136,6 +136,7 @@ being blended into the average.
 /plugin install design-directions@oligarchy
 /design-directions a phone app for identifying mushrooms
 /design-directions a landing page for a bike repair shop --quick
+/design-directions audit our settings and billing pages
 /design-directions stats
 ```
 
@@ -150,10 +151,18 @@ being blended into the average.
 - **Learns your taste** — every pick is recorded, so `stats` shows which
   models and skills you actually like.
 
+**Audit what you already have.** Each model reviews your live screens, starting
+from "leave it alone". Findings are checked against the real page, and each
+screen gets a verdict: leave, polish or rework. Only the last two get mockups,
+built on a copy of your page. Then your current screen goes into the blind
+ranking with its own redesigns. If it wins, the advice is to change nothing.
+Copying a live page needs Node 22 or newer; a screenshot works without it.
+
 The default run makes 18 directions, six per model, and can take a real bite out
 of your subscription limits. `--quick` makes 6. Interrupted runs resume. It
 needs Python 3, git, and Chrome, Chromium or Edge; Codex and Gemini are
-optional. Your brief is sent to OpenAI and Google when they run.
+optional. Your brief, and in an audit your screenshots and page text, are sent to
+OpenAI and Google when they run.
 
 The design skills are [frontend-design](https://github.com/anthropics/skills/tree/main/skills/frontend-design)
 by Anthropic, [Impeccable](https://github.com/pbakaus/impeccable) by Paul
