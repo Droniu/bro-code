@@ -150,7 +150,7 @@ class Cli(unittest.TestCase):
         self.assertIn("not ready", self.call("audit", "gallery", self.rd, code=1))
 
     def test_a_failed_second_try_keeps_the_first_capture(self):
-        live = self.rd / "screens/home/live.png"
+        live = self.rd / "screens" / "home" / "live.png"
         self.call("audit", "screen", self.rd, "home", "--shot", self.tmp / "no.png", "--kind", "ui", "--purpose", "x", code=1)
         self.assertEqual(live.read_bytes(), b"png")
         self.call("audit", "screen", self.rd, "home", "--shot", live, "--kind", "ui", "--purpose", "x")
