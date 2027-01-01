@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -99,6 +100,26 @@ class CheckHtml(unittest.TestCase):
         page = PAGE.replace("<body>", '<link href="https://fonts.googleapis.com/css2?family=Rubik">'
                                       '<body><img src="https://example.com/a.png">')
         self.assertEqual(self.check(page), (None, ["refers to example.com"]))
+
+
+class Run(unittest.TestCase):
+    def test_a_leftover_child_holding_the_output_does_not_block(self):
+        start = time.monotonic()
+        code, out, _ = studio.run(["sh", "-c", "sleep 30 & cat; exit 3"], ".", "hi", timeout=20)
+        self.assertEqual((code, out), (3, "hi"))
+        self.assertLess(time.monotonic() - start, 10)
+
+    def test_until_ends_a_run_that_finished_its_work_but_hangs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = Path(tmp) / "a.png"
+            start = time.monotonic()
+            code, _, _ = studio.run(["sh", "-c", "printf 'dataIEND1234' > a.png; sleep 30"], tmp, timeout=20,
+                                    until=lambda: studio.png_done(shot))
+            self.assertEqual(code, 0)
+            self.assertLess(time.monotonic() - start, 10)
+
+    def test_timeout_is_reported(self):
+        self.assertEqual(studio.run(["sleep", "30"], ".", timeout=0.2)[0], 124)
 
 
 class Prompts(unittest.TestCase):

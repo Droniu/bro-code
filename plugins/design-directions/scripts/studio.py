@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -244,17 +245,44 @@ def save(path, data):
 
 # --- external calls -------------------------------------------------------
 
-def run(cmd, cwd, stdin=None, timeout=CALL_TIMEOUT):
-    """Run a CLI in its own process group so a timeout takes its children too."""
-    p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, start_new_session=True)
+def png_done(path):
+    """True once a PNG is completely written: it ends with its IEND chunk."""
     try:
-        out, err = p.communicate(stdin or "", timeout=timeout)
-        return p.returncode, out, err
-    except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.communicate()
-        return 124, "", "timed out after %ds" % timeout
+        return path.read_bytes()[-8:-4] == b"IEND"
+    except OSError:
+        return False
+
+
+def run(cmd, cwd, stdin=None, timeout=CALL_TIMEOUT, until=None):
+    """Run a CLI in its own process group and stop whatever it leaves behind.
+
+    `until` ends the run early once it returns true: headless Chrome sometimes
+    writes its screenshot and then never exits.
+
+    Output goes to files: Chrome can leave a helper holding a pipe open, and
+    reading that pipe would then wait long after Chrome itself is done."""
+    with tempfile.TemporaryFile() as fin, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        fin.write((stdin or "").encode())
+        fin.seek(0)
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=fin, stdout=out, stderr=err, start_new_session=True)
+        deadline, code = time.monotonic() + timeout, None
+        while code is None:
+            try:
+                code = p.wait(0.2 if until else timeout)
+            except subprocess.TimeoutExpired:
+                if until and until():
+                    code = 0
+                elif time.monotonic() >= deadline:
+                    code = 124
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):  # nothing left, or only zombies (macOS)
+            pass
+        p.wait()
+        out.seek(0)
+        err.seek(0)
+        text = err.read().decode(errors="replace")
+        return code, out.read().decode(errors="replace"), "timed out after %ds" % timeout if code == 124 else text
 
 
 def ask(provider, model, effort, prompt, cwd, write=False, schema=None, timeout=CALL_TIMEOUT):
@@ -683,8 +711,8 @@ def cmd_shoot(a):
             run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                  "--user-data-dir=%s/profile" % tmp, "--window-size=%d,%d" % (w, h),
                  "--force-device-scale-factor=%d" % (2 if w < 800 else 1),
-                 "--virtual-time-budget=6000", "--screenshot=%s" % shot, frame.as_uri()], tmp, timeout=60)
-        return name, None if shot.exists() else "screenshot failed"
+                 "--virtual-time-budget=6000", "--screenshot=%s" % shot, frame.as_uri()], tmp, timeout=60, until=lambda: png_done(shot))
+        return name, None if png_done(shot) else "screenshot failed"
 
     for b in builds:  # both pieces first: a lead piece may embed its UI
         src, page = rd / "builds" / b["id"], rd / "mockups" / b["label"]
