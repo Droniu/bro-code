@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a design-directions round: ideas, mockup grid, screenshots, gallery, pick.
+"""Run a design round: ideas, mockup grid, screenshots, gallery, pick.
 
 The lead (Claude Code) writes the brief and runs the Claude builds with the
 Agent tool. This script does everything that has to be repeatable: it resolves
@@ -60,7 +60,7 @@ REGISTERS = {
     "loud": "the lead piece goes all the way: scale, colour, attitude. The UI still does not",
 }
 
-HOME_DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "oligarchy/design-directions"
+HOME_DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "oligarchy/design"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "oligarchy/design-skills"
 PICKS = HOME_DATA / "picks.jsonl"
 

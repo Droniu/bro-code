@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "plugins/design-directions/scripts"
+SCRIPTS = Path(__file__).resolve().parent.parent / "plugins/design/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import audit  # noqa: E402
 import studio  # noqa: E402

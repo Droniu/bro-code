@@ -45,10 +45,10 @@ jobs:
 
       - name: Scripts — shared resolver copies identical, tests pass
         run: |
-          # council, consult and design-directions each ship resolve_model.py;
+          # council, consult and design each ship resolve_model.py;
           # they must not drift.
           cmp plugins/council/scripts/resolve_model.py plugins/consult/scripts/resolve_model.py
-          cmp plugins/council/scripts/resolve_model.py plugins/design-directions/scripts/resolve_model.py
+          cmp plugins/council/scripts/resolve_model.py plugins/design/scripts/resolve_model.py
           # -B: no __pycache__, whose .pyc files embed the runner's absolute paths
           # and would trip the portability scan below.
           python3 -B -m unittest discover tests -v

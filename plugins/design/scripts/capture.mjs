@@ -46,7 +46,7 @@ if (typeof WebSocket === "undefined") die("needs Node 22 or newer");
 const scale = width < 800 ? 2 : 1;
 
 const data = process.env.XDG_DATA_HOME || join(homedir(), ".local/share");
-const profile = join(data, "oligarchy/design-directions/browser-profile");
+const profile = join(data, "oligarchy/design/browser-profile");
 const jar = join(profile, "session-cookies.json");
 // studio.py and audit.py look the browser up and pass it in CHROME_PATH.
 const chrome = [

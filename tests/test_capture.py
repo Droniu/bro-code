@@ -11,7 +11,7 @@ import threading
 import unittest
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "plugins/design-directions/scripts"
+SCRIPTS = Path(__file__).resolve().parent.parent / "plugins/design/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import studio  # noqa: E402
 
@@ -110,7 +110,7 @@ class Capture(unittest.TestCase):
         self.assertNotEqual(shots[0].read_bytes(), shots[1].read_bytes())
 
     def test_a_sign_in_lasts_over_several_captures(self):
-        (self.tmp / "data/oligarchy/design-directions/browser-profile").mkdir(parents=True)
+        (self.tmp / "data/oligarchy/design/browser-profile").mkdir(parents=True)
         for _ in range(3):
             self.capture("--viewport", "1440x900")
         self.assertEqual(self.site.cookies, [None, "turn=1", "turn=2"])

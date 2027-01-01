@@ -4,13 +4,13 @@ All notable changes to the oligarchy plugins (formerly bro-code) are
 documented here, one section per plugin, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
-## design-directions
+## design
 
 ### 0.2.0 — 2027-01-01
 
 #### Added
 
-- `/design-directions audit` for screens that already exist. Claude, Codex and
+- `/design audit` for screens that already exist. Claude, Codex and
   Gemini each give every screen a verdict (leave, polish or rework) with
   findings that must name what the problem costs a real user.
 - "Change nothing" is a full answer: it is the default verdict, needs no
@@ -36,7 +36,7 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 #### Added
 
-- `/design-directions` for new products. Claude, Codex and Gemini each pitch
+- `/design` for new products. Claude, Codex and Gemini each pitch
   six ideas drawn from real things the audience knows: 3 models × 3 design
   skills × 2 ideas. `--quick` makes 6 in total.
 - Every direction is two pieces. The lead piece (landing hero or campaign)
@@ -47,7 +47,7 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 - Real photos and screenshots can be supplied to every builder, with credits.
 - A blind gallery. A judge that sees only screenshots picks the top six, the
   rest stay one click away, and who made what is hidden until you pick. The
-  pick is recorded, and `/design-directions stats` shows your taste so far.
+  pick is recorded, and `/design stats` shows your taste so far.
 - Three variants of the winner: bolder lead, refined UI, stripped back.
 - frontend-design, Impeccable and unslop are fetched as Markdown from pinned
   commits. None of their scripts or hooks run.

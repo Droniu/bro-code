@@ -1,4 +1,4 @@
-"""Tests for plugins/design-directions/scripts/studio.py. No model calls, no network.
+"""Tests for plugins/design/scripts/studio.py. No model calls, no network.
 
 Run: python3 -m unittest discover tests
 """
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "plugins" / "design-directions" / "scripts" / "studio.py"
+SCRIPT = ROOT / "plugins" / "design" / "scripts" / "studio.py"
 spec = importlib.util.spec_from_file_location("studio", SCRIPT)
 studio = importlib.util.module_from_spec(spec)
 sys.dont_write_bytecode = True

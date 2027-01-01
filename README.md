@@ -125,7 +125,7 @@ it"), and anything it changes in the working tree is reported back.
 Follow-ups resume the same consultant session. Same data-exposure rule as
 council: Codex, Grok, and Gemini send what they read to their providers.
 
-### design-directions — eighteen directions, one pick
+### design — eighteen directions, or an honest audit
 
 For a new product that should not look like every other app. Claude, Codex and
 Gemini each pitch ideas taken from real things your audience knows by heart,
@@ -133,11 +133,11 @@ then build them, each guided by one design skill. Skills compete instead of
 being blended into the average.
 
 ```text
-/plugin install design-directions@oligarchy
-/design-directions a phone app for identifying mushrooms
-/design-directions a landing page for a bike repair shop --quick
-/design-directions audit our settings and billing pages
-/design-directions stats
+/plugin install design@oligarchy
+/design a phone app for identifying mushrooms
+/design a landing page for a bike repair shop --quick
+/design audit our settings and billing pages
+/design stats
 ```
 
 - **Loud hero, calm UI** — every direction is a lead piece that may shout and a

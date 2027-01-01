@@ -18,9 +18,9 @@
       "source": "./plugins/consult"
     },
     {
-      "name": "design-directions",
+      "name": "design",
       "description": "Design directions and audits by several models: Claude, Codex and Gemini pitch and build competing looks for a new product, or judge existing screens and mock up improvements, and you pick blind",
-      "source": "./plugins/design-directions"
+      "source": "./plugins/design"
     },
     {
       "name": "ship",
