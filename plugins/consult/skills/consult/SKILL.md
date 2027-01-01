@@ -48,7 +48,7 @@ CAT="<session scratchpad>/consult"; mkdir -p "$CAT"; grok models > "$CAT/catalog
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py" --catalog grok="$CAT/catalog-grok.txt" --catalog gemini="$CAT/catalog-gemini.txt" [--provider <p>] ["<model as the user said it>"]
 ```
 
-Pass `--provider` when the user marked one (`(codex)` / `(grok)` / `(gemini)` / `(claude)`), which wins over everything else. Pass the model text as said; the script turns spaces into dashes. It reads the codex catalog (`~/.codex/models_cache.json`, hidden models excluded) itself. Precedence, first match wins: what the user named → the user's config (`~/.config/bro-code/models.json`, or `$BRO_CODE_MODELS`) → built-in defaults, which are selectors against the live catalogs, never pinned slugs.
+Pass `--provider` when the user marked one (`(codex)` / `(grok)` / `(gemini)` / `(claude)`), which wins over everything else. Pass the model text as said; the script turns spaces into dashes. It reads the codex catalog (`~/.codex/models_cache.json`, hidden models excluded) itself. Precedence, first match wins: what the user named → the user's config (`~/.config/oligarchy/models.json`, or `$OLIGARCHY_MODELS`; the script falls back to the old `bro-code` names) → built-in defaults, which are selectors against the live catalogs, never pinned slugs.
 
 It prints `provider`, `model`, `efforts` (the levels the catalog lists; `null` = unknown), `source`, and `effort` when the config sets one. Report `source` in the roster.
 

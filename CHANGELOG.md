@@ -1,10 +1,23 @@
 # Changelog
 
-All notable changes to the bro-code plugins are documented here, one section
-per plugin, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+All notable changes to the oligarchy plugins (formerly bro-code) are
+documented here, one section per plugin, following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
+
+### 0.6.0 — 2027-01-01
+
+#### Changed
+
+- **Breaking:** the marketplace is now `oligarchy` (was `bro-code`), so
+  `council@bro-code` in `enabledPlugins` and the `bro-code` key in
+  `extraKnownMarketplaces` must be renamed. See the README.
+- Saved model defaults
+  live in `~/.config/oligarchy/models.json` (or `$OLIGARCHY_MODELS`). An
+  existing `~/.config/bro-code/models.json` is still read and edited in
+  place until the new file exists, then ignored (not merged).
+  `$BRO_CODE_MODELS` still works.
 
 ### 0.5.1 — 2026-12-20
 
@@ -284,6 +297,13 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.4.0 — 2027-01-01
+
+#### Changed
+
+- Same `bro-code` → `oligarchy` rename and config fallbacks as council
+  0.6.0.
 
 ### 0.3.1 — 2026-12-20
 
