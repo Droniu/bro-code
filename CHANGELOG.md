@@ -10,10 +10,14 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 #### Changed
 
-- The marketplace is now `oligarchy` (was `bro-code`). Saved model defaults
+- **Breaking:** the marketplace is now `oligarchy` (was `bro-code`), so
+  `council@bro-code` in `enabledPlugins` and the `bro-code` key in
+  `extraKnownMarketplaces` must be renamed. See the README.
+- Saved model defaults
   live in `~/.config/oligarchy/models.json` (or `$OLIGARCHY_MODELS`). An
   existing `~/.config/bro-code/models.json` is still read and edited in
-  place until the new file exists, and `$BRO_CODE_MODELS` still works.
+  place until the new file exists, then ignored (not merged).
+  `$BRO_CODE_MODELS` still works.
 
 ### 0.5.1 — 2026-12-20
 

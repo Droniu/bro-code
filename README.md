@@ -19,7 +19,19 @@ and dogfooded daily.
 
 **Coming from `bro-code`?** Same plugins, new name. Add the marketplace above,
 reinstall your plugins as `<plugin>@oligarchy`, then run
-`/plugin marketplace remove bro-code`. Saved model defaults carry over.
+`/plugin marketplace remove bro-code`. Two things to check:
+
+- **Settings files** (user or project `settings.json`): rename the `bro-code`
+  key and its repo under `extraKnownMarketplaces`, and every
+  `<plugin>@bro-code` under `enabledPlugins`. Otherwise a new machine or
+  CI gets no plugins.
+- **Saved model defaults** keep working from the old file. To move them, move
+  the whole file. Once a new one exists, the old one is ignored, not merged:
+
+  ```bash
+  mkdir -p ~/.config/oligarchy
+  mv -n ~/.config/bro-code/models.json ~/.config/oligarchy/models.json
+  ```
 
 ## The plugins
 
