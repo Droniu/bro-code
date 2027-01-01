@@ -441,7 +441,8 @@ def assets_note(rd):
     if not f.exists():
         return "No photos or screenshots are supplied for this run.\n\n"
     return ("Real images are in `assets/`. Use them when the direction calls for them, cropped and treated to fit "
-            "it, never as decoration for its own sake. Print a credit where one is required:\n\n%s\n\n"
+            "it, never as decoration for its own sake. Print a credit where one is required, small and out of the way "
+            "(in the UI: one line at the very bottom, not inside the content):\n\n%s\n\n"
             % f.read_text().strip())
 
 

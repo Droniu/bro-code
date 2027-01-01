@@ -98,7 +98,7 @@ You know who built what, so you do not choose the shortlist. Launch a fresh Agen
 >
 > Judge them differently. The lead piece: one idea you would remember tomorrow, which could only belong to this product. The UI: could someone use it ten times a day without getting tired of it? A UI that performs, with patterns behind text, themed props for controls, or more than one thing shouting, is a fault however pretty it is. Then the pair: clearly one brand, with the UI clearly quieter.
 >
-> Drop anything broken: cut-off or overlapping text, unreadable contrast, missing images, no clear main action. From the rest choose the 6 strongest (3 if there are 6 or fewer). Mix loud and quiet: a minimal direction done precisely is not a weaker one. Write a JSON array of their letters, best first, to `$RUN/shortlist.json`. Reply with one line per letter for all of them, with what works and what is wrong in the lead piece and in the UI.
+> Drop anything broken: cut-off or overlapping text, unreadable contrast, missing images, no clear main action. From the rest choose the 6 strongest (3 if there are 6 or fewer). A third of these are minimal on purpose: type and plain geometry, no picture. Judge those on precision, not on boldness, and include at least one of them (2 in a shortlist of 6). Write a JSON array of their letters, best first, to `$RUN/shortlist.json`. Reply with one line per letter for all of them, with what works and what is wrong in the lead piece and in the UI.
 
 Then run `$STUDIO gallery $RUN` and open the file it prints. Tell the user, by letter:
 
