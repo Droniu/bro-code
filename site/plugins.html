@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plugins · oligarchy</title>
+<meta name="description" content="Six Claude Code plugins: what each one does, what it needs, and what leaves your machine.">
+<meta name="theme-color" content="#EFE9EB">
+<meta property="og:title" content="Plugins · oligarchy">
+<meta property="og:description" content="Six Claude Code plugins: what each one does, what it needs, and what leaves your machine.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://droniu.github.io/oligarchy/plugins.html">
+<meta property="og:image" content="https://droniu.github.io/oligarchy/assets/social-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cstyle%3Epath%7Bfill%3A%236E1A2B%7D%40media(prefers-color-scheme%3Adark)%7Bpath%7Bfill%3A%23FAF8F8%7D%7D%3C%2Fstyle%3E%3Cpath%20fill-rule%3D%22evenodd%22%20d%3D%22M8%20.5C10.6%20.5%2012%201.4%2012.3%203.2L12.6%205.4C12.7%205.9%2013%206%2013.6%206C15%206.1%2015.6%206.8%2015.7%208L16%2015.5H14L13.6%2012H2.4L2%2015.5H0L.3%208C.4%206.8%201%206.1%202.4%206C3%206%203.3%205.9%203.4%205.4L3.7%203.2C4%201.4%205.4%20.5%208%20.5ZM5%203H6V9H5ZM7.5%203H8.5V9H7.5ZM10%203H11V9H10ZM2.2%207.9H3.1V10H2.1ZM12.9%207.9H13.8L13.9%2010H12.9Z%22%2F%3E%3C%2Fsvg%3E">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="plugins.css">
+<script src="copy.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="chair" viewBox="0 0 64 64"><path fill="currentColor" fill-rule="evenodd" d="M32 2C40.8 2 47.2 5 48.3 12.4L49.2 18.8C49.6 21.4 51 22.4 54 22.8C59.2 23.5 61.6 26 61.9 30.6L63.5 59.2Q63.6 62 60.8 62H57.4Q55 62 55 59.5L52.8 47.1Q52.3 44.6 49.7 44.6H14.3Q11.7 44.6 11.2 47.1L9 59.5Q8.6 62 6.6 62H3.2Q.4 62 .5 59.2L2.1 30.6C2.4 26 4.8 23.5 10 22.8C13 22.4 14.4 21.4 14.8 18.8L15.7 12.4C16.8 5 23.2 2 32 2ZM50.2 29.2Q50.4 27.6 52 28.2Q54.6 29 54.8 32L55.1 35Q55.2 37 53.3 37H50.9Q49.2 37 49.4 35.2ZM13.8 29.2Q13.6 27.6 12 28.2Q9.4 29 9.2 32L8.9 35Q8.8 37 10.7 37H13.100000000000001Q14.8 37 14.6 35.2ZM29.1 11.2A2.9 2.9 0 0 1 34.9 11.2L34 31.3A2 2 0 0 1 30 31.3ZM20.12 12.92A2.8 2.8 0 0 1 25.68 12.28L26.99 30.87A2 2 0 0 1 23.01 31.33ZM38.32 12.28A2.8 2.8 0 0 1 43.88 12.92L40.99 31.33A2 2 0 0 1 37.01 30.87Z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="7" width="10" height="10" rx="2.4"/><path d="M4.6 13H4.4A1.9 1.9 0 0 1 3 11.1V5a2 2 0 0 1 2-2h6.100a1.900 1.900 0 0 1 1.900 1.400v.2"/></g></symbol>
+  <symbol id="i-done" viewBox="0 0 20 20"><path d="m4 10.500 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="page">
+  <header class="top">
+    <a class="brand" href="./" aria-label="oligarchy">
+      <svg class="mark" aria-hidden="true"><use href="#chair"/></svg>
+      <svg class="word" viewBox="20 -739 3602.5 940" aria-hidden="true"><path fill="currentColor" d="M279 13Q202 13 144 -20Q86 -53 53 -111Q20 -169 20 -244Q20 -320 53 -378Q86 -436 144 -469.5Q202 -503 279 -503Q357 -503 415.5 -469.5Q474 -436 506.5 -378Q539 -320 539 -244Q539 -169 506.5 -111Q474 -53 415.5 -20Q357 13 279 13ZM279 -145Q321 -145 348 -172.5Q375 -200 375 -245Q375 -290 348 -317.5Q321 -345 279 -345Q238 -345 211 -317.5Q184 -290 184 -245Q184 -201 211 -173Q238 -145 279 -145ZM680 5Q640 5 605 -10.5Q570 -26 548.5 -61Q527 -96 527 -154L527 -681L688 -681L688 -211Q688 -173 700.5 -162.5Q713 -152 735 -152L735 1Q726 3 709.5 4Q693 5 680 5ZM918 0L755 0L755 -490L918 -490ZM743 -645Q743 -688 769 -713.5Q795 -739 837 -739Q880 -739 905 -713.5Q930 -688 930 -645Q930 -604 905 -578.5Q880 -553 837 -553Q795 -553 769 -578.5Q743 -604 743 -645ZM1153 201Q1114 201 1072.5 189Q1031 177 995.5 149.5Q960 122 938 75L929 57L1044 0Q1068 37 1092.5 53Q1117 69 1155 69Q1196 69 1222.5 42.5Q1249 16 1249 -37L1249 -178L1259 -178L1259 -357L1249 -357L1291 -490L1411 -490L1411 -73Q1411 14 1381 75Q1351 136 1293.5 168.5Q1236 201 1153 201ZM1131 -25Q1066 -25 1015 -55.5Q964 -86 935 -140Q906 -194 906 -263Q906 -332 934.5 -386.5Q963 -441 1013 -472Q1063 -503 1128 -503Q1188 -503 1233 -472.5Q1278 -442 1303.5 -388.5Q1329 -335 1329 -263Q1329 -188 1304.5 -134.5Q1280 -81 1235.5 -53Q1191 -25 1131 -25ZM1164 -167Q1204 -167 1230.5 -194.5Q1257 -222 1257 -263Q1257 -306 1230.5 -333.5Q1204 -361 1164 -361Q1123 -361 1096.5 -333.5Q1070 -306 1070 -263Q1070 -222 1096.5 -194.5Q1123 -167 1164 -167ZM1576 13Q1524 13 1484 -7.5Q1444 -28 1421.5 -65.5Q1399 -103 1399 -151Q1399 -203 1423.5 -239.5Q1448 -276 1488.5 -295.5Q1529 -315 1578 -315Q1651 -315 1697 -281.5Q1743 -248 1757 -183L1691 -198L1691 -309Q1691 -334 1673 -352Q1655 -370 1617 -370Q1590 -370 1555 -363Q1520 -356 1481 -337L1435 -452Q1479 -474 1532 -488.5Q1585 -503 1642 -503Q1711 -503 1758.5 -478Q1806 -453 1830 -407.5Q1854 -362 1854 -300L1854 0L1718 0L1687 -97L1757 -119Q1742 -58 1697.5 -22.5Q1653 13 1576 13ZM1631 -97Q1659 -97 1676 -112Q1693 -127 1693 -151Q1693 -174 1676 -189Q1659 -204 1631 -204Q1601 -204 1584.5 -189Q1568 -174 1568 -151Q1568 -127 1584.5 -112Q1601 -97 1631 -97ZM2032 -490L2074 -353L2074 0L1912 0L1912 -490ZM2036 -258L2010 -269L2010 -397L2020 -408Q2032 -426 2055.5 -448Q2079 -470 2109.5 -486.5Q2140 -503 2173 -503Q2189 -503 2202 -500.5Q2215 -498 2222 -493L2222 -345L2189 -345Q2127 -345 2088.5 -324.5Q2050 -304 2036 -258ZM2445.1 13Q2370.1 13 2313.6 -20Q2257.1 -53 2225.1 -112Q2193.1 -171 2193.1 -246Q2193.1 -320 2225.1 -378Q2257.1 -436 2313.6 -469.5Q2370.1 -503 2445.1 -503Q2530.1 -503 2591.1 -462Q2652.1 -421 2678.1 -352L2533.1 -286Q2520.1 -314 2500.1 -329.5Q2480.1 -345 2447.1 -345Q2408.1 -345 2381.6 -318Q2355.1 -291 2355.1 -246Q2355.1 -199 2381.6 -172.5Q2408.1 -146 2447.1 -146Q2480.1 -146 2500.1 -161Q2520.1 -176 2533.1 -203L2678.1 -139Q2652.1 -70 2590.6 -28.5Q2529.1 13 2445.1 13ZM2664.9 0L2664.9 -681L2826.9 -681L2826.9 0ZM2968.9 0L2968.9 -282Q2968.9 -320 2956.9 -332Q2944.9 -344 2921.9 -344Q2904.9 -344 2885.9 -337.5Q2866.9 -331 2848.4 -318.5Q2829.9 -306 2811.9 -289L2757.9 -395Q2782.9 -423 2816.4 -447.5Q2849.9 -472 2889.4 -487.5Q2928.9 -503 2972.9 -503Q3021.9 -503 3052.9 -486Q3083.9 -469 3100.9 -440.5Q3117.9 -412 3124.4 -376Q3130.9 -340 3130.9 -301L3130.9 0ZM3266.5 -28L3069.5 -490L3232.5 -490L3423.5 -41ZM3170.5 190L3459.5 -490L3622.5 -490L3333.5 190ZM658 0L658 -150L688 -150Q688 -96 721.5 -96Q755 -96 755 -150L785 -150L785 0ZM1824 0L1824 -150L1854 -150Q1854 -96 1883 -96Q1912 -96 1912 -150L1942 -150L1942 0Z"/></svg>
+    </a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="plugins.html" aria-current="page">Plugins</a></li>
+        <li><a href="https://github.com/Droniu/oligarchy#readme">Docs</a></li>
+        <li><a href="https://github.com/Droniu/oligarchy">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <section class="once" aria-label="First-time step">
+    <p>First time here? Add the marketplace once.</p>
+    <code id="c-add">/plugin marketplace add Droniu/oligarchy</code>
+    <button class="icon" type="button" data-copy="c-add" aria-label="Copy the marketplace command"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button>
+  </section>
+
+  <div class="shop">
+    <nav class="list" aria-label="Plugins">
+      <ul>
+        <li><a href="#council"><svg class="seat" viewBox="0 0 22 20" aria-hidden="true"><path fill="#BC912C" d="M1 12.500 21 12.500V16a3.500 3.500 0 0 1-3.500 3.500h-13A3.500 3.500 0 0 1 1 16z"/><path fill="#F4D35E" d="M6 .5h10a3 3 0 0 1 2.950 2.450L21 12.200a3 3 0 0 1-2.950 3.600H3.950A3 3 0 0 1 1 12.200L3.050 2.950A3 3 0 0 1 6 .5z"/></svg><span class="name">council</span> <span class="ver">0.7.0</span><span class="line">Several rival models argue over your diff or question.</span></a></li>
+        <li><a href="#consult"><svg class="seat" viewBox="0 0 22 20" aria-hidden="true"><path fill="#BC912C" d="M1 12.500 21 12.500V16a3.500 3.500 0 0 1-3.500 3.500h-13A3.500 3.500 0 0 1 1 16z"/><path fill="#F4D35E" d="M6 .5h10a3 3 0 0 1 2.950 2.450L21 12.200a3 3 0 0 1-2.950 3.600H3.950A3 3 0 0 1 1 12.200L3.050 2.950A3 3 0 0 1 6 .5z"/></svg><span class="name">consult</span> <span class="ver">0.4.0</span><span class="line">Ask one other model, with your session's access.</span></a></li>
+        <li><a href="#design"><svg class="seat" viewBox="0 0 22 20" aria-hidden="true"><path fill="#BC912C" d="M1 12.500 21 12.500V16a3.500 3.500 0 0 1-3.500 3.500h-13A3.500 3.500 0 0 1 1 16z"/><path fill="#F4D35E" d="M6 .5h10a3 3 0 0 1 2.950 2.450L21 12.200a3 3 0 0 1-2.950 3.600H3.950A3 3 0 0 1 1 12.200L3.050 2.950A3 3 0 0 1 6 .5z"/></svg><span class="name">design</span> <span class="ver">0.2.0</span><span class="line">Competing looks from three models. You pick blind.</span></a></li>
+        <li><a href="#ship"><svg class="seat" viewBox="0 0 22 20" aria-hidden="true"><path fill="#BC912C" d="M1 12.500 21 12.500V16a3.500 3.500 0 0 1-3.500 3.500h-13A3.500 3.500 0 0 1 1 16z"/><path fill="#F4D35E" d="M6 .5h10a3 3 0 0 1 2.950 2.450L21 12.200a3 3 0 0 1-2.950 3.600H3.950A3 3 0 0 1 1 12.200L3.050 2.950A3 3 0 0 1 6 .5z"/></svg><span class="name">ship</span> <span class="ver">0.1.0</span><span class="line">From working state to an open pull request.</span></a></li>
+        <li><a href="#coderabbit-triage"><svg class="seat" viewBox="0 0 22 20" aria-hidden="true"><path fill="#BC912C" d="M1 12.500 21 12.500V16a3.500 3.500 0 0 1-3.500 3.500h-13A3.500 3.500 0 0 1 1 16z"/><path fill="#F4D35E" d="M6 .5h10a3 3 0 0 1 2.950 2.450L21 12.200a3 3 0 0 1-2.950 3.600H3.950A3 3 0 0 1 1 12.200L3.050 2.950A3 3 0 0 1 6 .5z"/></svg><span class="name">coderabbit-triage</span> <span class="ver">0.2.0</span><span class="line">Fix, defer or reject every CodeRabbit comment.</span></a></li>
+        <li><a href="#bro-mode"><svg class="seat" viewBox="0 0 22 20" aria-hidden="true"><path fill="#BC912C" d="M1 12.500 21 12.500V16a3.500 3.500 0 0 1-3.500 3.500h-13A3.500 3.500 0 0 1 1 16z"/><path fill="#F4D35E" d="M6 .5h10a3 3 0 0 1 2.950 2.450L21 12.200a3 3 0 0 1-2.950 3.600H3.950A3 3 0 0 1 1 12.200L3.050 2.950A3 3 0 0 1 6 .5z"/></svg><span class="name">bro-mode</span> <span class="ver">0.1.0</span><span class="line">Claude roasts your bugs. The code stays correct.</span></a></li>
+      </ul>
+    </nav>
+
+    <main class="panels">
+      <h1 class="sr">Plugins</h1>
+      <article class="panel" id="council" aria-labelledby="council-name">
+        <div class="main">
+          <div class="title"><h2 id="council-name">council</h2><span class="v">0.7.0</span></div>
+          <div class="install">
+            <code id="council-install">/plugin install council@oligarchy</code>
+            <button type="button" data-copy="council-install" aria-label="Copy the council install command">Copy</button>
+          </div>
+          <p class="about">Sends your diff, architecture question or product question to every model you have installed. They answer separately, attack each other's answers anonymously, and the chair reports what survived.</p>
+          <section class="use">
+            <h3>Use it</h3>
+            <ul>
+            <li><code id="council-1">/council architect "should we split this service?"</code><button class="icon" type="button" data-copy="council-1" aria-label="Copy /council architect &quot;should we split this service?&quot;"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            <li><code id="council-2">/council brainstorm "which onboarding mockup should we ship?"</code><button class="icon" type="button" data-copy="council-2" aria-label="Copy /council brainstorm &quot;which onboarding mockup should we ship?&quot;"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            <li><code id="council-3">/council review --deep</code><button class="icon" type="button" data-copy="council-3" aria-label="Copy /council review --deep"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            </ul>
+          </section>
+        <section class="sits">
+            <h3>Who sits</h3>
+            <div>
+              <span class="chairs" aria-hidden="true"><svg><use href="#chair"/></svg><svg><use href="#chair"/></svg><svg><use href="#chair"/></svg><svg><use href="#chair"/></svg></span>
+              <p>Codex, Grok, Gemini, Claude. Claude Code chairs and has no vote.</p>
+            </div>
+          </section>
+          <p class="more"><a href="https://github.com/Droniu/oligarchy#council">Read the full council docs</a></p>
+        </div>
+        <div class="foot">
+          <section><h3>What it needs</h3><p>Nothing. Each extra model needs its own CLI, signed in on your account, and uses that account's limits.</p></section>
+          <section><h3>What leaves your machine</h3><p>Every seat can read your repository and sends what it reads to its provider.</p></section>
+        </div>
+      </article>
+      <article class="panel" id="consult" aria-labelledby="consult-name">
+        <div class="main">
+          <div class="title"><h2 id="consult-name">consult</h2><span class="v">0.4.0</span></div>
+          <div class="install">
+            <code id="consult-install">/plugin install consult@oligarchy</code>
+            <button type="button" data-copy="consult-install" aria-label="Copy the consult install command">Copy</button>
+          </div>
+          <p class="about">Takes the problem you are on to one model you name. It gets a written brief and the same access as your session, so it can read, run and check things itself. It changes files only if you ask it to.</p>
+          <section class="use">
+            <h3>Use it</h3>
+            <ul>
+            <li><code id="consult-1">/consult astra (codex) on this issue</code><button class="icon" type="button" data-copy="consult-1" aria-label="Copy /consult astra (codex) on this issue"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            <li><code id="consult-2">/consult grok on why the build broke, let it try fixing it</code><button class="icon" type="button" data-copy="consult-2" aria-label="Copy /consult grok on why the build broke, let it try fixing it"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            <li><code id="consult-3">/consult sonnet on whether SSE or websockets fits here</code><button class="icon" type="button" data-copy="consult-3" aria-label="Copy /consult sonnet on whether SSE or websockets fits here"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            </ul>
+          </section>
+          <p class="more"><a href="https://github.com/Droniu/oligarchy#consult">Read the full consult docs</a></p>
+        </div>
+        <div class="foot">
+          <section><h3>What it needs</h3><p>The CLI of the model you ask, signed in on your account. Claude models need nothing extra.</p></section>
+          <section><h3>What leaves your machine</h3><p>The consultant can read your repository and sends what it reads to its provider.</p></section>
+        </div>
+      </article>
+      <article class="panel" id="design" aria-labelledby="design-name">
+        <div class="main">
+          <div class="title"><h2 id="design-name">design</h2><span class="v">0.2.0</span></div>
+          <div class="install">
+            <code id="design-install">/plugin install design@oligarchy</code>
+            <button type="button" data-copy="design-install" aria-label="Copy the design install command">Copy</button>
+          </div>
+          <p class="about">Claude, Codex and Gemini each pitch ideas from real things your audience knows, then build them. You choose from a gallery that hides who made what. It can also audit screens you already have, and may tell you to leave them alone.</p>
+          <section class="use">
+            <h3>Use it</h3>
+            <ul>
+            <li><code id="design-1">/design a landing page for a bike repair shop --quick</code><button class="icon" type="button" data-copy="design-1" aria-label="Copy /design a landing page for a bike repair shop --quick"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            <li><code id="design-2">/design audit our settings and billing pages</code><button class="icon" type="button" data-copy="design-2" aria-label="Copy /design audit our settings and billing pages"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            <li><code id="design-3">/design stats</code><button class="icon" type="button" data-copy="design-3" aria-label="Copy /design stats"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            </ul>
+          </section>
+          <p class="more"><a href="https://github.com/Droniu/oligarchy#design">Read the full design docs</a></p>
+        </div>
+        <div class="foot">
+          <section><h3>What it needs</h3><p>Python 3, git, and Chrome, Chromium or Edge. Codex and Gemini are optional. A full run makes 18 directions and can use a real share of your plan's limits.</p></section>
+          <section><h3>What leaves your machine</h3><p>Your brief goes to OpenAI and Google when their models run. In an audit, so do your screenshots and page text.</p></section>
+        </div>
+      </article>
+      <article class="panel" id="ship" aria-labelledby="ship-name">
+        <div class="main">
+          <div class="title"><h2 id="ship-name">ship</h2><span class="v">0.1.0</span></div>
+          <div class="install">
+            <code id="ship-install">/plugin install ship@oligarchy</code>
+            <button type="button" data-copy="ship-install" aria-label="Copy the ship install command">Copy</button>
+          </div>
+          <p class="about">Takes your working state to an open pull request. It finds the right base branch, runs the project's own checks, commits the way the repository already does, pushes, and writes the description. It runs only when you call it.</p>
+          <section class="use">
+            <h3>Use it</h3>
+            <ul>
+            <li><code id="ship-1">/ship</code><button class="icon" type="button" data-copy="ship-1" aria-label="Copy /ship"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            </ul>
+          </section>
+          <p class="more"><a href="https://github.com/Droniu/oligarchy#ship">Read the full ship docs</a></p>
+        </div>
+        <div class="foot">
+          <section><h3>What it needs</h3><p>Git, and the GitHub CLI signed in on your account.</p></section>
+          <section><h3>What leaves your machine</h3><p>Your branch and the pull request go to GitHub. No other model is called.</p></section>
+        </div>
+      </article>
+      <article class="panel" id="coderabbit-triage" aria-labelledby="coderabbit-triage-name">
+        <div class="main">
+          <div class="title"><h2 id="coderabbit-triage-name">coderabbit-triage</h2><span class="v">0.2.0</span></div>
+          <div class="install">
+            <code id="coderabbit-triage-install">/plugin install coderabbit-triage@oligarchy</code>
+            <button type="button" data-copy="coderabbit-triage-install" aria-label="Copy the coderabbit-triage install command">Copy</button>
+          </div>
+          <p class="about">Reads every open CodeRabbit comment on your pull request and checks it against the code before believing it. By default it prints its verdicts and stops. With --autofix it makes the fixes, answers every thread and pushes. Not affiliated with CodeRabbit.</p>
+          <section class="use">
+            <h3>Use it</h3>
+            <ul>
+            <li><code id="coderabbit-triage-1">/coderabbit-triage</code><button class="icon" type="button" data-copy="coderabbit-triage-1" aria-label="Copy /coderabbit-triage"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            <li><code id="coderabbit-triage-2">/coderabbit-triage --autofix</code><button class="icon" type="button" data-copy="coderabbit-triage-2" aria-label="Copy /coderabbit-triage --autofix"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            </ul>
+          </section>
+          <p class="more"><a href="https://github.com/Droniu/oligarchy#coderabbit-triage">Read the full coderabbit-triage docs</a></p>
+        </div>
+        <div class="foot">
+          <section><h3>What it needs</h3><p>The GitHub CLI, signed in, and an open pull request with CodeRabbit comments.</p></section>
+          <section><h3>What leaves your machine</h3><p>The default only reads from GitHub. With --autofix, commits and replies go there. No other model is called.</p></section>
+        </div>
+      </article>
+      <article class="panel" id="bro-mode" aria-labelledby="bro-mode-name">
+        <div class="main">
+          <div class="title"><h2 id="bro-mode-name">bro-mode</h2><span class="v">0.1.0</span></div>
+          <div class="install">
+            <code id="bro-mode-install">/plugin install bro-mode@oligarchy</code>
+            <button type="button" data-copy="bro-mode-install" aria-label="Copy the bro-mode install command">Copy</button>
+          </div>
+          <p class="about">Claude talks to you like your best bro: casual, unfiltered, roasting your bugs by name. The tone may never cost you correctness, thoroughness or accuracy. It is on as soon as you install it, in the main conversation only.</p>
+          <section class="use">
+            <h3>Turn it off</h3>
+            <ul>
+            <li><code id="bro-mode-1">/plugin disable bro-mode</code><button class="icon" type="button" data-copy="bro-mode-1" aria-label="Copy /plugin disable bro-mode"><svg class="copy" aria-hidden="true"><use href="#i-copy"/></svg><svg class="done" aria-hidden="true"><use href="#i-done"/></svg></button></li>
+            </ul>
+          </section>
+          <p class="more"><a href="https://github.com/Droniu/oligarchy#bro-mode">Read the full bro-mode docs</a></p>
+        </div>
+        <div class="foot">
+          <section><h3>What it needs</h3><p>Nothing. A thick skin helps.</p></section>
+          <section><h3>What leaves your machine</h3><p>Nothing extra. It only changes how Claude writes to you.</p></section>
+        </div>
+      </article>
+    </main>
+  </div>
+  <footer class="end"><a href="https://github.com/Droniu/oligarchy">GitHub</a><a href="https://github.com/Droniu/oligarchy#readme">Docs</a><a href="https://github.com/Droniu/oligarchy/blob/main/LICENSE">MIT license</a><span>No tracking on this site.</span></footer>
+</div>
+<p class="sr" role="status" id="status"></p>
+
+<script>
+// Without JavaScript every plugin is shown, one under the other.
+document.documentElement.classList.add("js");
+const panels = [...document.querySelectorAll(".panel")], links = [...document.querySelectorAll(".list a")];
+function select() {
+  const id = (panels.find(p => "#" + p.id === location.hash) || panels[0]).id;
+  panels.forEach(p => p.hidden = p.id !== id);
+  links.forEach(a => a.hash === "#" + id ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"));
+  document.title = id + " · oligarchy";
+}
+addEventListener("hashchange", () => {
+  select();
+  // On a phone the list sits below the panel, so bring the panel into view.
+  if (matchMedia("(max-width:980px)").matches) panels.find(p => !p.hidden).scrollIntoView();
+});
+select();
+</script>
+</body>
+</html>

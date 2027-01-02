@@ -1,0 +1,79 @@
+.page{max-width:1328px;min-height:100vh;margin:0 auto;padding-bottom:32px;display:flex;flex-direction:column}
+
+.top{display:flex;align-items:center;justify-content:space-between;height:76px}
+.brand{display:flex;align-items:center;gap:11px;color:var(--burgundy)}
+.brand .mark{width:34px;height:34px}
+.brand .word{height:27px;width:auto;margin-top:5px}
+.top ul{display:flex;gap:4px;margin-right:-14px}
+.top li a{display:block;padding:10px 14px;text-decoration:none;color:var(--plum);font-weight:500}
+.top li a:hover{color:var(--burgundy);text-decoration:underline;text-underline-offset:5px}
+.top li a[aria-current]{color:var(--burgundy);font-weight:600}
+
+.once{display:flex;align-items:center;gap:20px;background:var(--blush-2);border-radius:var(--r);padding:6px 8px 6px 20px;min-height:52px}
+.once p{font-weight:500}
+.once code{margin-left:auto;font-size:15px}
+
+.icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border:0;background:none;color:var(--burgundy);border-radius:var(--r)}
+.icon:hover{background:var(--blush)}
+.once .icon:hover{background:var(--white)}
+.icon svg{width:20px;height:20px}
+.icon .done,.icon.ok .copy{display:none}
+.icon.ok .done{display:block}
+
+.shop{flex:1;display:grid;grid-template-columns:332px 1fr;gap:44px;margin-top:28px}
+.list{padding-top:20px}
+.list a{position:relative;display:block;padding:12px 8px 12px 34px;color:var(--plum);text-decoration:none}
+.list .name{font:500 20px/1.3 Gabarito,sans-serif}
+.list .ver{font-size:14px;color:var(--plum-soft);margin-left:6px}
+.list .line{display:block;margin-top:2px;font-size:15px;line-height:1.4;color:var(--plum-soft);text-wrap:balance}
+.list a:hover .name{color:var(--burgundy);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px}
+.list .seat{position:absolute;left:4px;top:15px;width:22px;height:20px;display:none}
+.list [aria-current] .seat{display:block}
+.list [aria-current] .name{font-weight:800}
+.list [aria-current] .line{color:var(--plum)}
+
+.panels{display:grid;gap:28px;align-content:start}
+.js .panels{display:block}
+.js .panel{min-height:100%}
+.panel{background:var(--white);border-radius:var(--r);display:flex;flex-direction:column;overflow:hidden}
+.main{padding:36px 48px 30px;flex:1}
+.title{display:flex;align-items:baseline;gap:14px}
+.title h2{font:700 48px/1 Gabarito,sans-serif;letter-spacing:-.015em}
+.title span{color:var(--plum-soft)}
+.install{display:flex;align-items:center;gap:8px;margin-top:22px;background:var(--blush);border-radius:var(--r);padding:8px 8px 8px 22px}
+.install code{flex:1;font-size:19px;font-weight:500}
+.install button{min-width:124px;height:48px;border:0;border-radius:var(--r);background:var(--burgundy);color:var(--white);font-weight:600;font-size:17px}
+.install button:hover{background:var(--burgundy-deep)}
+.about{text-wrap:pretty;margin-top:22px;max-width:74ch;font-size:17px;line-height:1.55}
+h3{font:700 20px/1.3 Gabarito,sans-serif}
+.use{margin-top:34px}
+.use ul{margin-top:4px}
+.use li{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--blush-2)}
+.use li:last-child{border:0}
+.use code{font-size:16px;padding:8px 0}
+.use .icon{margin-right:-2px}
+.sits{margin-top:26px}
+.sits div{display:flex;align-items:center;gap:16px;margin-top:8px}
+.chairs{display:flex;gap:7px;color:var(--plum)}
+.chairs svg{width:24px;height:24px}
+.foot{display:grid;grid-template-columns:1fr 1fr;gap:48px;padding:22px 48px 26px;border-top:1px solid var(--shade)}
+.foot p{margin-top:4px;max-width:44ch;text-wrap:pretty}
+
+@media (max-width:1380px){.page{padding-left:28px;padding-right:28px}}
+@media (max-width:980px){
+  .shop{grid-template-columns:1fr;gap:20px}
+  .shop{align-content:start}
+  .panels{order:-1}
+  .once{flex-wrap:wrap;gap:0 12px;padding:10px 8px 10px 18px}.once p{width:100%}.once code{margin:0;flex:1}
+}
+@media (max-width:640px){
+  .page{padding-left:16px;padding-right:16px}
+  .brand .word{height:22px}.brand .mark{width:28px;height:28px}
+  .top li a{padding:10px 8px}.top ul{gap:0;margin-right:-8px}
+  .main{padding:26px 20px}.foot{grid-template-columns:1fr;gap:18px;padding:20px}
+  .install{flex-direction:column;align-items:stretch;padding:14px 8px 8px}.install code{font-size:16px;padding:0 8px 8px}
+  .once code,.use code{font-size:14px;overflow-wrap:anywhere}
+  .sits div{flex-wrap:wrap;gap:8px 16px}
+}
+.more{margin-top:26px}
+.page .end{margin-top:auto;padding-bottom:0}
