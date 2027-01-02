@@ -10,7 +10,15 @@ make them argue over your code. Claude Code runs the meeting. You decide.
 /plugin install council@oligarchy
 ```
 
-<!-- demo -->
+<a href="docs/demo.md">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/demo-narrow.svg">
+    <img src="assets/demo.svg" alt="A real council run on this repository. Codex, Gemini and Claude each find the same bug. Grok says it is not one. Claude Code runs the script and overrules Grok. 17 claims, 15 real bugs. You make the call." width="100%">
+  </picture>
+</a>
+
+A real run on this repository's own code. [Every claim, who raised it, and what
+happened to it](docs/demo.md).
 
 ## The plugins
 

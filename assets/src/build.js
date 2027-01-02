@@ -46,6 +46,9 @@ const headers = {
 };
 
 const jobs = {
+  async demo() {
+    await require('./demo.js')({ C, T, svg, save, text, scenes, traceScene });
+  },
   async banner() {
     const s = await traceScene(scenes.brawl);
     save(

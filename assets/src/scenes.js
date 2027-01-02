@@ -46,4 +46,12 @@ module.exports = {
     { x: -24, z: 0, yaw: 52, pitch: -27 },
     { type: 'cooler', x: 62, z: 6, yaw: -14 },
   ]),
+
+  // Single chairs for the demo strip, 260x230 each.
+  seatA: scene(260, 230, { f: 1210, cx: 122, cy: 112 }, [{ x: 0, z: 0, yaw: 32 }]),
+  seatB: scene(260, 230, { f: 1210, cx: 122, cy: 112 }, [{ x: 0, z: 0, yaw: 4 }]),
+  seatC: scene(260, 230, { f: 1210, cx: 122, cy: 112 }, [{ x: 0, z: 0, yaw: -34 }]),
+  objector: scene(260, 230, { f: 1210, cx: 122, cy: 112 }, [{ x: 0, z: 0, yaw: 50, pitch: -25 }]),
+  overruled: scene(260, 230, { f: 1210, cx: 168, cy: 104 }, [{ x: 0, z: 0, yaw: 46, roll: 88 }]),
+  you: scene(260, 230, { f: 1210, cx: 122, cy: 112 }, [{ x: 0, z: 0, yaw: 158, ...yellow }]),
 };

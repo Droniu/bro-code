@@ -6,7 +6,7 @@ Fonts into `.fonts/`, which git ignores.
 
 ```bash
 node assets/src/build.js            # everything, under a minute on a laptop
-node assets/src/build.js headers    # banner, social, headers, quote or brand
+node assets/src/build.js headers    # demo, banner, social, headers, quote or brand
 ```
 
 | File | What it holds |
@@ -15,6 +15,7 @@ node assets/src/build.js headers    # banner, social, headers, quote or brand
 | `chair.js`, `props.js` | the chair, the dust sheet, the bin and the cooler |
 | `render.js`, `trace.js`, `trace-scene.js` | 3D to flat tones to SVG paths |
 | `text.js`, `font.js` | text as outlines, because GitHub loads no web fonts inside an image |
+| `demo.js` | the README's argument strip. Its quotes are real: change them only with `docs/demo.md` |
 | `shapes.js` | the finished mark and wordmark. Do not redraw |
 
 `social` writes `.tmp/social-card.svg`. Open it in Chrome at 1280×640 and save
