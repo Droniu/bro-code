@@ -54,6 +54,14 @@ Users find this from the command itself, not the README, so the skill does the e
 **Always state the roster with model and effort before running**, so the user knows what they paid for:
 `Council: codex <model> @xhigh · grok <model> @high · gemini <model> @xhigh · claude <alias> @xhigh — chaired by claude (no seat)` (add "models: config" when any seat came from the user's config file)
 
+**Draw the seats above that line.** Once Step 1 has settled who is in, run the script with the seats that passed, and one `--empty` per seat that failed its check, with the reason in a few words:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/roster.py" codex gemini claude --empty grok="not signed in"
+```
+
+Copy its output unchanged into a `text` code block in your message, because the user may not see tool output, and put the roster line right under it. Never draw the chairs by hand. A seat the user left out (`--only`, or a standing preference) is not a failed seat: leave it out of the command. Draw them once per council, before the fan-out. Findings and the synthesis stay plain.
+
 **Every seat's model comes from `${CLAUDE_PLUGIN_ROOT}/scripts/resolve_model.py`**, never from a name written in this skill. Precedence, first match wins: the seat's flag (`--model`, `--grok-model`, …) → the user's config (`~/.config/oligarchy/models.json`, or `$OLIGARCHY_MODELS`; the script falls back to the old `bro-code` names) → the built-in defaults, which are selectors resolved against the live catalogs: newest `sol` for codex, newest unsuffixed `grok-<version>` for grok, newest `neon` for gemini, the `opus` alias for claude. Step 1 runs it. Per seat it returns `model`, the `efforts` the catalog lists for that model (`null` = unknown), and `source`. A config entry can also set `effort`, which replaces that seat's fan-out level in the table below (rebuttal stays one notch under it; `--effort` beats both). An `error` entry means that seat is off the roster with that reason, or a question for the user when the user named the model. Never fall back to a default.
 
 What the resolver cannot know:
@@ -120,7 +128,7 @@ python3 -c "import json;d=json.load(open('$SP/smoke-gemini.json'));print(d.get('
 
 Smoke the model each seat will run: a plan or key without that model fails here, not mid-council. With a Gemini seat on a subscription login, record its quota meter now, before any seat runs: `agy usage > "$SP/agy-usage.before"` (Cost says what to do with it). `agy login --status` exits 1 when signed out — that is `agy login` for the user to run, never a reason to seat a different provider.
 
-A seat that does not come back `OK` **is not on the roster**. Name it and its reason in one line and convene without it. Two seats announced honestly beat four announced and two retracted mid-run.
+A seat that does not come back `OK` **is not on the roster**. It gets an empty space and its reason in the drawn roster (see Models and reasoning effort), and the council convenes without it. Two seats announced honestly beat four announced and two retracted mid-run.
 
 Claude chairs and needs no smoke test. Its seat runs unless `--only` excludes `claude`.
 

@@ -1,0 +1,34 @@
+name: pages
+
+# Publishes site/ as it is: there is no build step. site/assets is a link to
+# assets/, and the upload action follows it. Every link on the site is relative.
+# The absolute addresses are the og: tags, so update those with a new domain.
+# Skipped until GitHub Pages is turned on (Settings, Pages, Source: GitHub Actions).
+on:
+  push:
+    branches: [main]
+    paths: [site/**, assets/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  deploy:
+    if: github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5

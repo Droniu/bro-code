@@ -1,0 +1,20 @@
+/* Fonts are self-hosted. Licences: fonts/OFL-*.txt */
+@font-face{font-family:"Gabarito";src:url(fonts/gabarito.woff2) format("woff2");font-weight:400 800;font-display:swap}
+@font-face{font-family:"Instrument Sans";src:url(fonts/instrument-sans.woff2) format("woff2");font-weight:400 600;font-display:swap}
+@font-face{font-family:"DM Mono";src:url(fonts/dm-mono-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"DM Mono";src:url(fonts/dm-mono-500.woff2) format("woff2");font-weight:500;font-display:swap}
+:root{
+  --burgundy:#6E1A2B; --burgundy-deep:#561222; --ground-shadow:#4E101E;
+  --white:#FAF8F8; --white-2:#E6DCDF; --shade:#CDBEC3; --blush:#EFE9EB; --blush-2:#E4DBDE;
+  --plum:#2B1218; --plum-soft:#644B52; --butter:#F4D35E; --r:10px;
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--blush);color:var(--plum);font:400 16px/1.5 "Instrument Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--burgundy)}
+ul{list-style:none;padding:0}
+code{font-family:"DM Mono",ui-monospace,monospace;font-variant-ligatures:none}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--burgundy);outline-offset:3px;border-radius:var(--r)}
+[hidden]{display:none!important}
+.sr{position:absolute;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.end{display:flex;flex-wrap:wrap;gap:6px 24px;padding:28px 0;font-size:15px;color:var(--plum-soft)}
