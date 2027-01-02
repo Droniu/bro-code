@@ -54,6 +54,15 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## council
 
+### 0.7.0 — 2027-01-02
+
+#### Added
+
+- The council now sits down before it starts: a row of plain-text chairs above
+  the roster line, one per model and one marked for you. A model that failed
+  its check leaves an empty space, with the reason. Model, effort and source
+  are still in the roster line.
+
 ### 0.6.0 — 2027-01-01
 
 #### Changed
