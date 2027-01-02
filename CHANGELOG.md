@@ -6,6 +6,14 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
 
 ## design
 
+### 0.2.1 — 2027-01-02
+
+#### Fixed
+
+- A Codex model list in an unexpected format stopped every run, including runs
+  without Codex. Now it counts as having no list.
+- Same resolver fixes as council 0.7.1.
+
 ### 0.2.0 — 2027-01-01
 
 #### Added
@@ -53,6 +61,36 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   commits. None of their scripts or hooks run.
 
 ## council
+
+### 0.7.1 — 2027-01-02
+
+#### Fixed
+
+Saving defaults:
+
+- A save that failed halfway, for example on a full disk, emptied the settings
+  file. Now the old settings stay.
+- Two saves at the same moment could lose one of them.
+- A successful save was reported as refused when Codex was not installed.
+- Saving "opus 4.8" saved plain `opus` without a word. It still saves `opus`,
+  because a Claude version cannot be pinned, but now it says so.
+- "Reset codex, then use astra" in one command lost astra.
+- Saving a Gemini name that ends in an effort, like `-high`, kept the old
+  effort. Now it saves that effort too.
+- An empty or `null` model in the settings file was ignored, crashed, or broke
+  the file on the next save. Now it is an error that says how to fix it, and
+  resetting that provider repairs the file.
+
+Picking models:
+
+- A signed-out Grok or Gemini disappeared from the list. Now it is shown with
+  the reason.
+- Gemini names with an effort the model does not have are refused.
+- `latest:codex` picks the newest `codex` model when there is one, not `sol`.
+- `latest:` with no name is an error, not `opus`.
+- A Codex model list in an unexpected format no longer stops the other models.
+- When Grok or Gemini has no matching model, the error always names the CLI's
+  own default.
 
 ### 0.7.0 — 2027-01-02
 
@@ -354,6 +392,12 @@ conventions. Versions are per-plugin semver from each plugin's `plugin.json`.
   seat (enforced read-only), degraded-roster reporting.
 
 ## consult
+
+### 0.4.1 — 2027-01-02
+
+#### Fixed
+
+- Same fixes to saved defaults and model picking as council 0.7.1.
 
 ### 0.4.0 — 2027-01-01
 
