@@ -1,6 +1,6 @@
 {
   "name": "design",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Design directions and audits by several models: Claude, Codex and Gemini pitch and build competing looks for a new product, or judge existing screens and mock up improvements, and you pick blind",
   "author": {
     "name": "Droniu",

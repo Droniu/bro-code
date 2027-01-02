@@ -26,10 +26,13 @@ Saved defaults (the config file; nobody has to edit JSON by hand)
   --set codex=astra               save a model default (checked against the catalog first)
   --set gemini.effort=high        save an effort default
   --unset codex | codex.effort    remove a saved default
+Edits apply in the order given, all or none. A save prints what --show prints,
+plus "notes" when it could not save exactly what was asked.
 
 Output: one JSON object on stdout (with --all: an object keyed by provider).
-Exit 0 resolved, 2 unresolved (JSON on stdout carries "error" and candidates),
-1 usage or config error.
+Exit 0 resolved or saved, 2 unresolved or refused (JSON on stdout carries
+"error" and candidates), 1 usage or config error. A save exits 0 even when
+another provider's entry in the printed result has an "error".
 """
 
 from __future__ import annotations
@@ -38,8 +41,15 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows: saves are still atomic, but not serialized
+    fcntl = None
 
 PROVIDERS = ("codex", "grok", "gemini", "claude")
 
@@ -79,13 +89,20 @@ def codex_catalog() -> dict:
         data = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
+    return codex_models(data)
+
+
+def codex_models(data) -> dict:
+    """Read Codex's own cache format, skipping whatever does not look like it."""
+    models = data.get("models") if isinstance(data, dict) else None
     out = {}
-    for m in data.get("models", []):
-        slug = m.get("slug")
-        if not slug or m.get("visibility") == "hide":
+    for m in models if isinstance(models, list) else []:
+        slug = m.get("slug") if isinstance(m, dict) else None
+        if not slug or not isinstance(slug, str) or m.get("visibility") == "hide":
             continue
-        levels = [lvl.get("effort") for lvl in m.get("supported_reasoning_levels") or [] if lvl.get("effort")]
-        out[slug] = {"efforts": sort_efforts(levels)}
+        levels = m.get("supported_reasoning_levels")
+        names = [lvl.get("effort") for lvl in levels if isinstance(lvl, dict)] if isinstance(levels, list) else []
+        out[slug] = {"efforts": sort_efforts([n for n in names if n and isinstance(n, str)])}
     return out
 
 
@@ -151,7 +168,7 @@ def resolve_in(provider: str, selector: str, catalogs: dict) -> dict:
     selector = normalize(selector)
     if provider == "claude":
         name = selector.removeprefix("latest:")
-        if name in ("claude", ""):
+        if name == "claude":
             name = BUILTIN["claude"]
         m = re.match(r"^(?:claude-)?(opus|sonnet|haiku|fable)\b(.*)$", name)
         if not m:
@@ -163,7 +180,9 @@ def resolve_in(provider: str, selector: str, catalogs: dict) -> dict:
 
     catalog = catalogs.get(provider)
     if not catalog:
-        raise Unresolved(f"no {provider} catalog available")
+        if provider != "codex" and provider in catalogs:
+            raise Unresolved(f"the {provider} model list is empty (signed out or offline?)")
+        raise Unresolved(f"no {provider} catalog available")  # the skills match this text for codex
 
     if selector in catalog:
         return {"model": selector, "efforts": catalog[selector]["efforts"], "match": "exact"}
@@ -171,10 +190,12 @@ def resolve_in(provider: str, selector: str, catalogs: dict) -> dict:
     base, _, suffix = selector.rpartition("-")
     if provider == "gemini" and suffix in EFFORTS and base in catalog:
         # `agy models` prints one slug per effort; the seat takes the bare slug plus --effort
+        if suffix not in (catalog[base]["efforts"] or []):
+            raise Unresolved(f"gemini lists '{base}' but not with effort '{suffix}'", sorted(catalog))
         return {"model": base, "efforts": catalog[base]["efforts"], "match": "exact", "slug_effort": suffix}
 
     family = selector.removeprefix("latest:")
-    if family == provider:
+    if selector == provider or (family == provider and not family_members(catalog, family)):
         family = normalize(BUILTIN[provider]).removeprefix("latest:")
     members = family_members(catalog, family)
     if not members:
@@ -232,16 +253,22 @@ def load_raw(path: Path) -> dict:
 
 
 def load_config(path: Path) -> dict:
-    raw = load_raw(path)
+    return check_config(load_raw(path), path)
+
+
+def check_config(raw: dict, path: Path) -> dict:
     cfg = {}
     for key, val in raw.items():
         if key.startswith("$") or key.startswith("_"):
             continue  # "$schema", "_comment"
         if key not in PROVIDERS:
             sys.exit(f"resolve_model: unknown provider '{key}' in {path} (expected one of {', '.join(PROVIDERS)})")
-        if isinstance(val, str):
+        if not isinstance(val, dict):
             val = {"model": val}
-        if not isinstance(val, dict) or set(val) - {"model", "effort"}:
+        if "model" in val and not (isinstance(val["model"], str) and val["model"].strip()):
+            sys.exit(f"resolve_model: '{key}' in {path} has a model that is not a name; "
+                     f"fix it with --set {key}=MODEL or --unset {key}")
+        if set(val) - {"model", "effort"}:
             sys.exit(f"resolve_model: '{key}' in {path} must be a string or {{\"model\": ..., \"effort\": ...}}")
         if "effort" in val and val["effort"] not in EFFORTS:
             sys.exit(f"resolve_model: '{key}.effort' in {path} must be one of {', '.join(EFFORTS)}")
@@ -249,16 +276,61 @@ def load_config(path: Path) -> dict:
     return cfg
 
 
-def edit_config(path: Path, sets: list[str], unsets: list[str], catalogs: dict) -> None:
-    """Apply --set / --unset to the config file, keeping keys it doesn't touch."""
-    raw = load_raw(path)
-    load_config(path)  # refuse to rewrite a file that is already invalid
+@contextmanager
+def locked(folder: Path):
+    """One save at a time. Locks the folder itself, so no lock file is left behind."""
+    fd = None
+    if fcntl:
+        try:
+            fd = os.open(folder, os.O_RDONLY)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            pass  # unreadable folder, or a network filesystem without locks: save anyway
+    try:
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Replace the file in one step, so a failed write leaves the old one alone."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists():
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def edit_config(path: Path, edits: list[tuple[str, str]], catalogs: dict) -> list[str]:
+    """Apply --set / --unset in order, keeping keys they don't touch. Returns notes for the user."""
+    path = Path(os.path.realpath(path))  # write through a symlink, don't replace it
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with locked(path.parent):
+            raw = load_raw(path)
+            notes = apply_edits(raw, edits, catalogs)
+            check_config(raw, path)  # never write a file the next run would reject
+            write_atomic(path, json.dumps(raw, indent=2) + "\n")
+    except OSError as e:
+        sys.exit(f"resolve_model: could not save {path}: {e}")
+    return notes
+
+
+def apply_edits(raw: dict, edits: list[tuple[str, str]], catalogs: dict) -> list[str]:
+    notes = []
 
     def entry(provider: str) -> dict:
         val = raw.get(provider, {})
-        return {"model": val} if isinstance(val, str) else dict(val)
+        return dict(val) if isinstance(val, dict) else {"model": val}
 
-    for spec in sets:
+    def set_value(spec: str) -> None:
         key, _, value = spec.partition("=")
         provider, _, field = key.strip().lower().partition(".")
         field = field or "model"
@@ -277,22 +349,28 @@ def edit_config(path: Path, sets: list[str], unsets: list[str], catalogs: dict) 
                 print(json.dumps({"provider": provider, "selector": value, "error": str(err),
                                   "candidates": err.candidates}, indent=2))
                 sys.exit(2)
+            if hit.get("note"):
+                notes.append(hit["note"])
             if provider == "claude":
                 value = hit["model"]
             elif hit["match"] == "exact":
-                value = hit["model"]  # pinned; an effort suffix is dropped, the bare slug kept
+                value = hit["model"]  # pinned; an effort suffix is saved as the effort
+                if hit.get("slug_effort"):
+                    e["effort"] = hit["slug_effort"]
+            elif value == provider:
+                value = BUILTIN[provider]  # "codex" is the provider, "latest:codex" a family
             elif not value.startswith("latest:"):
                 value = f"latest:{value}"  # a nickname keeps tracking its newest version
         e[field] = value
         raw[provider] = e
 
-    for spec in unsets:
+    def unset_value(spec: str) -> None:
         provider, _, field = spec.strip().lower().partition(".")
         if provider not in PROVIDERS or field not in ("", "model", "effort"):
             sys.exit(f"resolve_model: --unset wants PROVIDER, PROVIDER.model or PROVIDER.effort, got '{spec}'")
         if not field:
             raw.pop(provider, None)
-            continue
+            return
         e = entry(provider)
         e.pop(field, None)
         if e:
@@ -300,13 +378,14 @@ def edit_config(path: Path, sets: list[str], unsets: list[str], catalogs: dict) 
         else:
             raw.pop(provider, None)
 
+    for action, spec in edits:
+        (set_value if action == "set" else unset_value)(spec)
+
     for provider in PROVIDERS:  # a model-only entry is written as a plain string
         val = raw.get(provider)
         if isinstance(val, dict) and set(val) == {"model"}:
             raw[provider] = val["model"]
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw, indent=2) + "\n")
+    return notes
 
 
 # -------------------------------------------------------------------- main
@@ -348,8 +427,8 @@ def main() -> int:
     ap.add_argument("--catalog", action="append", default=[], metavar="PROVIDER=FILE")
     ap.add_argument("--config", help="config file (default: $OLIGARCHY_MODELS, else $XDG_CONFIG_HOME/oligarchy/models.json; the old bro-code names still work)")
     ap.add_argument("--show", action="store_true", help="effective default per provider and the config file in use")
-    ap.add_argument("--set", action="append", default=[], metavar="PROVIDER[.effort]=VALUE", help="save a default")
-    ap.add_argument("--unset", action="append", default=[], metavar="PROVIDER[.effort]", help="remove a saved default")
+    ap.add_argument("--set", action="append", dest="edits", default=[], type=lambda s: ("set", s), metavar="PROVIDER[.effort]=VALUE", help="save a default")
+    ap.add_argument("--unset", action="append", dest="edits", default=[], type=lambda s: ("unset", s), metavar="PROVIDER[.effort]", help="remove a saved default")
     args = ap.parse_args()
 
     catalogs: dict = {"codex": codex_catalog()}
@@ -359,17 +438,14 @@ def main() -> int:
         if name not in ("codex", "grok", "gemini") or not path:
             ap.error(f"--catalog wants codex=FILE, grok=FILE or gemini=FILE, got '{spec}'")
         if name == "codex":
-            data = json.loads(Path(path).read_text())
-            catalogs["codex"] = {
-                m["slug"]: {"efforts": sort_efforts([lvl["effort"] for lvl in m.get("supported_reasoning_levels") or []])}
-                for m in data.get("models", []) if m.get("slug") and m.get("visibility") != "hide"
-            }
+            catalogs["codex"] = codex_models(json.loads(Path(path).read_text()))
         else:
             catalogs[name], cli_defaults[name] = text_catalog(path, name)
 
     cfg_file = config_path(args.config)
-    if args.set or args.unset:
-        edit_config(cfg_file, args.set, args.unset, catalogs)
+    notes = []
+    if args.edits:
+        notes = edit_config(cfg_file, args.edits, catalogs)
         args.show = True
     cfg = load_config(cfg_file)
 
@@ -381,22 +457,23 @@ def main() -> int:
             out["error"] = str(e)
             if e.candidates:
                 out["candidates"] = e.candidates
-            if provider in cli_defaults and cli_defaults[provider]:
-                out["cli_default"] = cli_defaults[provider]
+            if cli_defaults.get(out["provider"]):
+                out["cli_default"] = cli_defaults[out["provider"]]
             return out
 
+    wanted = [p for p in PROVIDERS if p == "claude" or p in catalogs]  # codex always is
     if args.show:
-        seats = {p: run(p, None) for p in PROVIDERS if p in ("codex", "claude") or catalogs.get(p)}
+        seats = {p: run(p, None) for p in wanted}
         print(json.dumps({
             "config": str(cfg_file),
             "config_exists": cfg_file.is_file(),
             "seats": seats,
+            **({"notes": notes} if notes else {}),
             "change_with": "--set PROVIDER=MODEL, --set PROVIDER.effort=LEVEL, --unset PROVIDER",
         }, indent=2))
-        return 2 if any("error" in r for r in seats.values()) else 0
+        return 2 if not args.edits and any("error" in r for r in seats.values()) else 0
 
     if args.all:
-        wanted = [p for p in PROVIDERS if p in ("codex", "claude") or catalogs.get(p)]
         result = {p: run(p, None) for p in wanted}
         print(json.dumps(result, indent=2))
         return 2 if any("error" in r for r in result.values()) else 0
