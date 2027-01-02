@@ -1,37 +1,16 @@
-# oligarchy
+<h1 align="center">
+  <img src="assets/banner.svg" alt="oligarchy. A few powerful models advise. You make the call." width="100%">
+</h1>
 
-**A few powerful models advise. Claude Code runs the meeting. You make the
-call.**
-
-Claude Code plugins by [Droniu](https://github.com/Droniu) for working with
-several AI models at once. **council** makes Codex, Grok, Gemini and Claude
-argue over your diff, architecture or product question. **consult** asks one
-of them. Workflow plugins and the **bro-mode** output style ride along. Built
-and dogfooded daily.
+Claude Code plugins that put Codex, Grok, Gemini and Claude in one room and
+make them argue over your code. Claude Code runs the meeting. You decide.
 
 ```text
 /plugin marketplace add Droniu/oligarchy
 /plugin install council@oligarchy
 ```
 
-> **Alpha honesty:** everything here is `0.x`. Interfaces, flags, and skill
-> names may change between minor versions. Pin nothing to muscle memory yet.
-
-**Coming from `bro-code`?** Same plugins, new name. Add the marketplace above,
-reinstall your plugins as `<plugin>@oligarchy`, then run
-`/plugin marketplace remove bro-code`. Two things to check:
-
-- **Settings files** (user or project `settings.json`): rename the `bro-code`
-  key and its repo under `extraKnownMarketplaces`, and every
-  `<plugin>@bro-code` under `enabledPlugins`. Otherwise a new machine or
-  CI gets no plugins.
-- **Saved model defaults** keep working from the old file. To move them, move
-  the whole file. Once a new one exists, the old one is ignored, not merged:
-
-  ```bash
-  mkdir -p ~/.config/oligarchy
-  mv -n ~/.config/bro-code/models.json ~/.config/oligarchy/models.json
-  ```
+<!-- demo -->
 
 ## The plugins
 
@@ -40,7 +19,9 @@ shown short-form (`/council`, `/ship`); that works whenever no other skill
 claims the same name, and the fully-qualified forms (`/council:council`,
 `/ship:ship`) always work and disambiguate collisions.
 
-### council — second opinions with teeth
+### council
+
+<img src="assets/plugins/council.svg" alt="Second opinions with teeth." width="100%">
 
 Fans your diff, architecture question, or product question out to every model CLI you have
 installed (Codex, Grok, Gemini) plus a separately-spawned Claude seat — then makes
@@ -98,7 +79,9 @@ the Gemini seat), installed and authenticated on your own accounts. Every counci
 sends what it reads to its provider — read the skill's data-exposure section
 before pointing it at anything sensitive.
 
-### consult — one model, your session's access
+### consult
+
+<img src="assets/plugins/consult.svg" alt="One model. Your session’s access." width="100%">
 
 When you want one specific model's take instead of a whole council:
 
@@ -125,7 +108,9 @@ it"), and anything it changes in the working tree is reported back.
 Follow-ups resume the same consultant session. Same data-exposure rule as
 council: Codex, Grok, and Gemini send what they read to their providers.
 
-### design — eighteen directions, or an honest audit
+### design
+
+<img src="assets/plugins/design.svg" alt="Eighteen directions. You pick blind." width="100%">
 
 For a new product that should not look like every other app. Claude, Codex and
 Gemini each pitch ideas taken from real things your audience knows by heart,
@@ -170,68 +155,13 @@ Bakaus, and [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky.
 They are fetched as plain Markdown from pinned commits, and none of their
 scripts run.
 
-### Models, effort, and billing (council and consult)
-
-Neither skill hardcodes a model. Each run resolves defaults against the
-catalogs your installed CLIs report, so a new model version is picked up the
-day your CLI lists it. The roster line before every run says exactly which
-model and effort each seat got, and where the choice came from.
-
-| Provider | Default | Catalog it resolves against |
-|---|---|---|
-| Codex | newest `sol` | `~/.codex/models_cache.json` |
-| Grok | newest `grok-<version>` | `grok models` |
-| Gemini | newest `neon` | `agy models` |
-| Claude | `opus` alias | Claude Code's own aliases |
-
-**Per run**, name a model the way you'd say it: a family nickname (`astra`,
-`neon`) means its newest version, and an exact slug pins one. Council takes
-`--model` (Codex), `--grok-model`, `--gemini-model`, `--claude-model`;
-consult takes the model as its first argument.
-
-**Persistently**, just ask: `/council defaults` or `/consult defaults` shows
-what every provider resolves to, and "make astra the default for codex" or
-"set gemini effort to high" saves it. The first roster of a session points
-there too. Under the hood that writes `~/.config/oligarchy/models.json` (or the file
-`$OLIGARCHY_MODELS` names), which you can also edit by hand. Every key is optional; anything you leave out
-keeps the default:
-
-```json
-{
-  "codex": "latest:astra",
-  "grok": "grok-4.7",
-  "gemini": { "model": "latest:neon", "effort": "high" }
-}
-```
-
-A value is an exact slug, `latest:<family>`, or an object with `model` and/or
-`effort`. Precedence: what you name on the command line → this file → the
-defaults above. A model your account's catalog doesn't list is an error that
-asks you, never a silent swap to another model.
-
-**Effort.** Council runs each seat's fan-out a notch above its rebuttal
-round (Codex, Gemini and Claude `xhigh`/`high`, Grok `high`/`medium`). Consult
-uses your session's effort. An `effort` in the config file replaces those
-defaults for that provider; `--effort` beats everything. Levels are clamped to
-what the model accepts, and the roster says so when they are.
-
-**Billing.** Each seat runs on whatever its CLI is signed in with, at your
-cost:
-
-- **Claude** seats and consults are subagents of your Claude Code session and
-  count against your Claude plan or API usage like any other subagent.
-- **Codex** uses your `codex login`: a ChatGPT plan draws on that plan's
-  limits, an API key is billed per token.
-- **Grok** with an `XAI_API_KEY` is billed per token, and the council reports
-  the dollar cost from Grok's response. A signed-in free account has a daily
-  cap and may serve a `-build-free` variant; the roster flags that as a
-  degraded seat. Some API-key models ignore reasoning effort, which shows up
-  as "effort: n/a".
-- **Gemini** through `agy` on a subscription login draws on the plan's Gemini
-  quota (a five-hour window under a weekly cap, see `agy usage`). The skills
-  never turn on paid AI credits for you.
+**Which models, how hard they think, and who pays:** see
+[models, effort and billing](docs/models.md). Nothing is hardcoded, and every
+run states its models before it starts.
 
 ### ship
+
+<img src="assets/plugins/ship.svg" alt="From working state to open PR." width="100%">
 
 End-to-end "take my working state to an open PR": classifies your branch
 state, detects the correct base (including epic/integration branches — not
@@ -245,6 +175,8 @@ Explicitly invoked only — it never auto-triggers.
 ```
 
 ### coderabbit-triage
+
+<img src="assets/plugins/coderabbit-triage.svg" alt="Fix, defer or reject." width="100%">
 
 Works through every unresolved CodeRabbit comment on the current PR.
 Skeptical by design — it re-reads the cited code before accepting any
@@ -265,9 +197,9 @@ Two modes:
 
 ### bro-mode
 
-<p align="center">
-  <img src="assets/claudius-maximus.svg" alt="&quot;Your laptop isn't broken — your compose file is a war crime.&quot; ~ Claudius Maximus, 2026" width="760">
-</p>
+<img src="assets/plugins/bro-mode.svg" alt="Talk trash. Deliver excellence." width="100%">
+
+<img src="assets/claudius-maximus.svg" alt="&quot;Your laptop isn't broken — your compose file is a war crime.&quot; ~ Claudius Maximus, 2026" width="100%">
 
 AI pair programming is productive, but the prose is dead on arrival:
 relentlessly agreeable, corporate-neutral, and stuffed with the same clichés —
@@ -319,6 +251,31 @@ The above applies ONLY to tone and delivery. It must NEVER compromise
 quality or correctness of code or advice, thoroughness of analysis,
 best practices, or accuracy. Talk trash, deliver excellence.
 ```
+
+## Alpha honesty
+
+Everything here is `0.x`. Interfaces, flags, and skill
+names may change between minor versions. Pin nothing to muscle memory yet.
+
+Built and dogfooded daily by [Droniu](https://github.com/Droniu).
+
+## Coming from bro-code
+
+Same plugins, new name. Add the marketplace,
+reinstall your plugins as `<plugin>@oligarchy`, then run
+`/plugin marketplace remove bro-code`. Two things to check:
+
+- **Settings files** (user or project `settings.json`): rename the `bro-code`
+  key and its repo under `extraKnownMarketplaces`, and every
+  `<plugin>@bro-code` under `enabledPlugins`. Otherwise a new machine or
+  CI gets no plugins.
+- **Saved model defaults** keep working from the old file. To move them, move
+  the whole file. Once a new one exists, the old one is ignored, not merged:
+
+  ```bash
+  mkdir -p ~/.config/oligarchy
+  mv -n ~/.config/bro-code/models.json ~/.config/oligarchy/models.json
+  ```
 
 ## License
 
